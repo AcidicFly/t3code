@@ -349,6 +349,83 @@ it("fades a streaming reply's blocks in once, not again when it remounts", async
   expect(parsedSources.filter((source) => source.includes("Finished block"))).toHaveLength(1);
 });
 
+it.each([
+  ["a heading whose id needs the whole text", ["## Changes to ", "`x`"]],
+  ["raw HTML in a code fence", ["```tsx\n", "  <div>\n", "```"]],
+  ["a dash that may underline the line above", ["Changes:\n- one", "\n-", " two"]],
+])("keeps shown blocks in place while %s streams in", async (name, chunks) => {
+  setup();
+  let text = "A\n\nB\n\n";
+  const message = () => (
+    <ChatMarkdown cwd="/tmp/project" text={text} isStreaming streamingId={`steady ${name}`} />
+  );
+  await using screen = await render(message());
+  const shown = screen.getByText("B", { exact: true }).element();
+  for (const animation of shown.getAnimations()) animation.finish();
+  for (const chunk of chunks) {
+    text += chunk;
+    await screen.rerender(message());
+    expect(screen.getByText("B", { exact: true }).element()).toBe(shown);
+    expect(shown.getAnimations()).toEqual([]);
+    expect(getComputedStyle(shown).opacity).toBe("1");
+  }
+});
+
+it("keeps a numbered list whole while a number arrives before its dot", async () => {
+  setup();
+  let text = "Intro\n\n1. alpha\n\n";
+  const message = () => (
+    <ChatMarkdown cwd="/tmp/project" text={text} isStreaming streamingId="numbered list" />
+  );
+  await using screen = await render(message());
+  const list = screen.container.querySelector("ol")!;
+  for (const animation of list.getAnimations()) animation.finish();
+  for (const [chunk, items] of [
+    ["2", 1],
+    [". beta", 2],
+    ["\n\n3", 2],
+    [". gamma", 3],
+  ] as const) {
+    text += chunk;
+    await screen.rerender(message());
+    if (chunk.startsWith(".")) expect(screen.container.querySelectorAll("ol")).toHaveLength(1);
+    expect(screen.container.querySelector("ol")).toBe(list);
+    expect(list.querySelectorAll("li")).toHaveLength(items);
+    expect(list.getAnimations()).toEqual([]);
+  }
+});
+
+it("keeps blocks finished in the same update as a trailing number", async () => {
+  setup();
+  let text = "Intro\n\n";
+  const message = () => (
+    <ChatMarkdown cwd="/tmp/project" text={text} isStreaming streamingId="batched number" />
+  );
+  await using screen = await render(message());
+  text += "Steps:\n\n1. Install\n\n2";
+  await screen.rerender(message());
+  const steps = screen.getByText("Steps:", { exact: true }).element();
+  for (const animation of steps.getAnimations()) animation.finish();
+  text += ". Run it\n\n## Using `x`";
+  await screen.rerender(message());
+  expect(screen.getByText("Steps:", { exact: true }).element()).toBe(steps);
+  expect(steps.getAnimations()).toEqual([]);
+});
+
+it("resolves references in shown blocks once their definition streams in", async () => {
+  setup();
+  let text = "As shown in [the guide].\n\nMore.\n\n";
+  const message = () => (
+    <ChatMarkdown cwd="/tmp/project" text={text} isStreaming streamingId="late definition" />
+  );
+  await using screen = await render(message());
+  text += "[the guide]: https://example.com/guide";
+  await screen.rerender(message());
+  await expect
+    .element(screen.getByRole("link", { name: "the guide" }))
+    .toHaveAttribute("href", "https://example.com/guide");
+});
+
 it("reuses the parse of a remounted message that has stable extensions", async () => {
   setup();
   const extensions = { userMessage: true };

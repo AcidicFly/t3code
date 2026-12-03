@@ -417,17 +417,20 @@ function swingStyle(dance: Dance, swing: Swing) {
  * compositor and pause wherever the row's `--visible-animation-state` pauses them. Give each
  * mode its own key, so a change of mode hands off like the next row does.
  */
-export function ActivityOrb(props: {
+export function ActivityOrb({
+  mode,
+  scope,
+}: {
   mode: ActivityOrbMode;
   /** The timeline this orb belongs to, from `activityOrbScope`. */
   scope: string;
 }) {
-  const dance = DANCES[props.mode];
+  const dance = DANCES[mode];
   return (
     <span
       aria-hidden="true"
       className="activity-orb"
-      data-orb-mode={props.mode}
+      data-orb-mode={mode}
       data-orb-turning={dance.turnMs === null ? undefined : "true"}
       style={
         {
@@ -443,9 +446,10 @@ export function ActivityOrb(props: {
               }),
         } as CSSProperties
       }
+      // Closes over only mode and scope, so the compiler keeps one callback until they change: a
+      // new one would rerun it on every render, handing the orb off to itself and skipping ahead.
       ref={(element) => {
         if (!element) return;
-        const { mode, scope } = props;
         // Set before the orb's first style, so its dots start where the last orb's were.
         const shown = startOrb(scope, mode, performance.now());
         element.style.setProperty("--orb-rest", `${shown.rest}deg`);

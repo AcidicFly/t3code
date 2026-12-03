@@ -2333,7 +2333,8 @@ code {
    switch, virtualized scroll) never replays the fade. Opacity only, one shot,
    no layout change. */
 @media (prefers-reduced-motion: no-preference) {
-  .chat-markdown[data-streaming] > *,
+  /* Footnotes render last and move down with every paragraph, so they would fade each time. */
+  .chat-markdown[data-streaming] > :not([data-footnotes]),
   .chat-markdown[data-streaming] .chat-markdown-shiki,
   .chat-markdown[data-streaming] .chat-markdown-mermaid {
     transition: opacity 600ms ease-out;

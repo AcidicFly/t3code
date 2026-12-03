@@ -216,7 +216,7 @@ import {
 import type { Element as HastElement } from "hast";
 import { matchInlineSkills } from "@t3tools/shared/inlineSkills";
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
-import { splitMarkdownBlocks } from "./chat/markdownStreamBlocks";
+import { REFERENCE_DEFINITION_PATTERN, splitMarkdownBlocks } from "./chat/markdownStreamBlocks";
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./chat/MarkdownTable";
 import { MarkdownDetails } from "./chat/MarkdownDetails";
@@ -294,6 +294,44 @@ export interface ChatMarkdownContextReference {
 const EMPTY_MARKDOWN_SKILLS: ReadonlyArray<ServerProviderSkill> = [];
 const NO_EXTENSIONS: MarkdownExtensions = {};
 const shownStreamingIds = new Set<string>();
+// The finished blocks of each streaming reply's last split. Text can stop splitting partway
+// through a reply (raw HTML, a heading whose id needs the whole text, a "-" that may underline
+// the line above it), and rendering it whole then remounts every shown block, replaying its fade.
+const finishedStreamedBlocks = new Map<string, ReadonlyArray<string>>();
+const MAX_FINISHED_STREAMED_REPLIES = 16;
+
+/** Splits streamed text so no finished block is ever merged back; only the last block grows. */
+function streamedMarkdownBlocks(text: string, streamingId: string | undefined): string[] {
+  const blocks = splitMarkdownBlocks(text);
+  if (streamingId === undefined) return blocks ?? [text];
+  const finished = finishedStreamedBlocks.get(streamingId);
+  // Only when the text stops splitting: a split with fewer blocks is a real one, such as "2"
+  // becoming "2." and joining the list above, and its blocks still render in place. A link
+  // definition resolves references in the blocks above it, so that text renders whole.
+  if (finished && !blocks && !REFERENCE_DEFINITION_PATTERN.test(text)) {
+    const finishedText = finished.join("");
+    if (text.startsWith(finishedText)) {
+      // Most recently used, so the cap below never drops a reply that is still streaming.
+      finishedStreamedBlocks.delete(streamingId);
+      finishedStreamedBlocks.set(streamingId, finished);
+      // The rest may render a little differently until the reply ends and renders whole.
+      return [...finished, text.slice(finishedText.length)];
+    }
+  }
+  finishedStreamedBlocks.delete(streamingId);
+  if (!blocks) return [text];
+  // A last block of only a number may yet join the block above it, so that cut isn't final.
+  const settled = blocks.slice(0, /^\d{1,9}$/u.test(blocks.at(-1)!.trim()) ? -2 : -1);
+  finishedStreamedBlocks.set(streamingId, settled);
+  // A reply that stopped streaming while unmounted never clears its own entry.
+  if (finishedStreamedBlocks.size > MAX_FINISHED_STREAMED_REPLIES) {
+    for (const oldest of finishedStreamedBlocks.keys()) {
+      finishedStreamedBlocks.delete(oldest);
+      break;
+    }
+  }
+  return blocks;
+}
 
 const ARTIFACT_TEMPLATE_ICON_BY_KIND = {
   document: FileTextIcon,
@@ -2213,15 +2251,17 @@ function ChatMarkdown({
   const [remounted] = useState(
     () => streamingId !== undefined && shownStreamingIds.has(streamingId),
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Records the reply outside React so the next mount after a thread switch or virtualized scroll knows it was shown.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Records the reply outside React so the next mount after a thread switch or virtualized scroll knows it was shown, and drops its kept blocks once it ends.
   useEffect(() => {
-    if (isStreaming && streamingId !== undefined) shownStreamingIds.add(streamingId);
+    if (streamingId === undefined) return;
+    if (isStreaming) shownStreamingIds.add(streamingId);
+    else finishedStreamedBlocks.delete(streamingId);
   }, [isStreaming, streamingId]);
   // Streaming re-renders only the last block; offsets for task edits, and extensions that read
   // the whole message, need the whole text.
   const streamingBlocks =
     props.isStreaming === true && !inline && extensions === NO_EXTENSIONS && !props.onTaskListChange
-      ? (splitMarkdownBlocks(text) ?? [text])
+      ? streamedMarkdownBlocks(text, streamingId)
       : null;
   const { componentState, handleCopy, markdownRef, localMediaPreview, closeLocalMediaPreview } =
     useChatMarkdownState({ text, inline, ...props }, streamingBlocks);
