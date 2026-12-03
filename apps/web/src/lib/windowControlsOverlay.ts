@@ -92,9 +92,14 @@ export function syncDocumentElectronPlatformClasses(platform: string): () => voi
     return () => {};
   }
 
+  const root = document.documentElement;
   const classNames = getElectronPlatformClassNames(platform);
-  document.documentElement.classList.add(...classNames);
+  root.classList.add(...classNames);
+  // The macOS desktop window draws a vibrancy material behind a transparent page.
+  const translucent = isMacPlatform(platform);
+  if (translucent) root.dataset.windowTranslucency = "window";
   return () => {
-    document.documentElement.classList.remove(...classNames);
+    root.classList.remove(...classNames);
+    if (translucent) delete root.dataset.windowTranslucency;
   };
 }

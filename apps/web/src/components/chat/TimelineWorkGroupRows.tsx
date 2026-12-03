@@ -30,6 +30,7 @@ import {
 } from "./MessagesTimeline.logic";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
+import { ActivityOrb, activityOrbMode, type ActivityOrbMode } from "./ActivityOrb";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
@@ -501,6 +502,8 @@ function LiveActivityRow({
 }) {
   const animated = active && !failed;
   const showShimmer = animated && shimmer;
+  // A provider's own starting icon stays; everything else live shows an orb for what it is doing.
+  const orb = animated && iconName && !iconNode ? activityOrbMode(iconName) : null;
   return (
     <div
       ref={animated ? observeVisibleAnimation : undefined}
@@ -514,6 +517,7 @@ function LiveActivityRow({
         failed={failed}
         announceFailure={failed}
         active={animated && !shimmer}
+        orb={orb}
       />
       {showShimmer ? (
         <ActivityShimmerOverlay>
@@ -523,6 +527,7 @@ function LiveActivityRow({
             iconNode={iconNode}
             toolIcon={toolIcon}
             highlighted
+            orbSlot={orb !== null}
           />
         </ActivityShimmerOverlay>
       ) : null}
@@ -539,6 +544,8 @@ function LiveActivityContent({
   announceFailure = false,
   active = false,
   highlighted = false,
+  orb = null,
+  orbSlot = false,
 }: {
   label: ReactNode;
   iconName: WorkEntryIconName | undefined;
@@ -548,6 +555,10 @@ function LiveActivityContent({
   announceFailure?: boolean;
   active?: boolean;
   highlighted?: boolean;
+  /** Replaces the icon while the row is live. */
+  orb?: ActivityOrbMode | null;
+  /** The shimmer's copy keeps the orb's space and leaves the orb unhighlighted. */
+  orbSlot?: boolean;
 }) {
   const gt = useGT();
   const showTrailingFailureMark =
@@ -569,7 +580,9 @@ function LiveActivityContent({
             role={announceFailure ? "img" : undefined}
             aria-label={announceFailure ? gt`Tool call failed` : undefined}
           >
-            {iconNode ? (
+            {orb ? (
+              <ActivityOrb mode={orb} />
+            ) : orbSlot ? null : iconNode ? (
               <span className={cn("flex", !highlighted && "opacity-70")}>{iconNode}</span>
             ) : (
               <ToolActivityIconView

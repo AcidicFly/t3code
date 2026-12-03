@@ -26,6 +26,8 @@ import type { ComposerControlSize } from "./ComposerControl";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
 import { composerFloatingLayerProps, focusCheckedPermission } from "./composerEventScope";
 import { EffortGlyph, FastBolt, resolveEffortGlyph } from "./EffortGlyph";
+import { EffortSlider } from "./EffortSlider";
+import { providerLogoColor } from "./ProviderInstanceIcon";
 import { DockedPickerContext } from "./ProviderModelPicker";
 import {
   getTraitsSectionVisibility,
@@ -162,22 +164,24 @@ export function describeComposerEffort(
           <span data-composer-control-label className="max-w-24 truncate">
             {word}
           </span>
-        ) : glyph ? (
-          <EffortGlyph count={glyph.count} filled={glyph.filled} size={size} />
-        ) : null}
-        {fast ? <FastBolt ultra={display.speedLabel === "Ultrafast"} /> : null}
-        {display.ultracode ? (
-          <WorkflowIcon aria-hidden="true" data-composer-control-icon className="size-3" />
         ) : null}
         {contextWindow ? (
           <span
             // A label, so icon-only footers drop it; compacted rows drop it before the model.
             data-composer-control-label
             data-composer-secondary-trait
-            className="max-w-24 truncate text-xs"
+            className="max-w-24 truncate"
           >
-            {contextWindow}
+            ({contextWindow})
           </span>
+        ) : null}
+        {fast ? <FastBolt ultra={display.speedLabel === "Ultrafast"} /> : null}
+        {display.ultracode ? (
+          <WorkflowIcon aria-hidden="true" data-composer-control-icon className="size-3" />
+        ) : null}
+        {/* Synara pairs the level's name with its bars; the bars alone stand in when names are off. */}
+        {glyph && glyph.special === null ? (
+          <EffortGlyph count={glyph.count} filled={glyph.filled} size={size} />
         ) : null}
       </span>
     ),
@@ -243,7 +247,40 @@ function ColumnRow(props: {
   );
 }
 
+/**
+ * Left and Right step a slider's level and pick it, as a slider's thumb does; Home and End jump to
+ * its ends. Left on the first level falls through, back to the search.
+ */
+function stepSlider(event: KeyboardEvent<HTMLElement>) {
+  const step =
+    event.key === "ArrowRight"
+      ? 1
+      : event.key === "ArrowLeft"
+        ? -1
+        : event.key === "Home"
+          ? -Infinity
+          : event.key === "End"
+            ? Infinity
+            : 0;
+  if (step === 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
+  const slider = (event.target as HTMLElement).closest("[data-effort-slider]");
+  if (!slider) return false;
+  const stops = Array.from(
+    slider.querySelectorAll<HTMLButtonElement>("[data-effort-row]:not(:disabled)"),
+  );
+  const index = stops.findIndex((stop) => stop === document.activeElement);
+  if (index === -1) return false;
+  const next = stops[Math.min(stops.length - 1, Math.max(0, index + step))];
+  if (!next || (next === stops[index] && event.key === "ArrowLeft")) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  next.focus();
+  if (next.getAttribute("aria-checked") !== "true") next.click();
+  return true;
+}
+
 function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
+  if (stepSlider(event)) return;
   const arrow = event.key === "ArrowDown" || event.key === "ArrowUp";
   if (
     !arrow &&
@@ -297,7 +334,14 @@ function EffortLevels(props: { traits: TraitsSelectionInput }) {
     effort?.descriptor.id === traits.primarySelectDescriptor?.id && traits.ultrathinkInBodyText;
   return (
     <>
-      {effort ? <EffortRows control={effort} traits={traits} locked={locked} /> : null}
+      {effort ? (
+        <EffortRows
+          control={effort}
+          traits={traits}
+          locked={locked}
+          accent={providerLogoColor(props.traits.provider)}
+        />
+      ) : null}
       {others.length > 0 ? (
         <div
           className={cn("flex flex-col gap-0.5", effort && "mt-1 border-t border-border/70 pt-1")}
@@ -327,7 +371,12 @@ function EffortLevels(props: { traits: TraitsSelectionInput }) {
 
 type TraitsSelection = ReturnType<typeof useTraitsSelection>;
 
-function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; locked: boolean }) {
+function EffortRows(props: {
+  control: ColumnControl;
+  traits: TraitsSelection;
+  locked: boolean;
+  accent: string | null;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const { control, traits } = props;
@@ -349,30 +398,23 @@ function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; lo
       </div>
     );
   }
-  const { locked } = props;
   const value = traits.selectValue(control.descriptor);
-  const choices = selectableProviderOptionChoices(control.descriptor);
-  // An "Ultrathink:" prefix selects a level the column does not offer.
-  const shown = choices.some((option) => option.id === value);
   return (
-    <div role="radiogroup" aria-label={descriptor.label} className="flex flex-col gap-0.5">
-      {locked ? (
+    <div className="flex flex-col">
+      {props.locked ? (
         <div className="px-2 pb-1.5 text-muted-foreground/80 text-xs">
           {messages(ULTRATHINK_IN_BODY_NOTE)}
         </div>
       ) : null}
-      {choices.map((option, index) => (
-        <ColumnRow
-          key={option.id}
-          label={option.label}
-          selected={option.id === value}
-          tabStop={shown ? option.id === value : index === 0}
-          description={option.description}
-          isDefault={option.isDefault}
-          disabled={locked}
-          onPick={() => traits.changeSelect(control.descriptor, option.id)}
-        />
-      ))}
+      <EffortSlider
+        label={descriptor.label}
+        stops={selectableProviderOptionChoices(control.descriptor)}
+        // An "Ultrathink:" prefix selects a level the slider does not offer; the knob then hides.
+        value={value ?? null}
+        accent={props.accent}
+        disabled={props.locked}
+        onPick={(id) => traits.changeSelect(control.descriptor, id)}
+      />
     </div>
   );
 }

@@ -1158,7 +1158,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 :root {
   color-scheme: light;
   --radius: 0.5rem;
-  --background: var(--color-zinc-25);
+  --background: #fcfcfc;
   --app-chrome-background: var(--background);
   --toolbar-background: var(--app-chrome-background);
   --toolbar-foreground: var(--foreground);
@@ -1167,17 +1167,18 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --toolbar-control-foreground: var(--foreground);
   --toolbar-control-hover: var(--accent);
   --surface-raised: color-mix(in srgb, var(--card) 20%, transparent);
-  --foreground: var(--color-zinc-900);
+  --foreground: var(--color-neutral-800);
   --card: var(--color-white);
-  --card-foreground: var(--color-zinc-900);
+  --card-foreground: var(--color-neutral-800);
   --popover: var(--color-white);
-  --popover-foreground: var(--color-zinc-900);
-  --primary: oklch(0.488 0.217 264);
+  --popover-foreground: var(--color-neutral-800);
+  /* Synara-style neutral actions: CTAs and the send button are ink, not brand blue. */
+  --primary: var(--color-neutral-900);
   --primary-foreground: var(--color-white);
-  --secondary: var(--color-zinc-50);
-  --secondary-foreground: var(--color-zinc-800);
-  --muted: var(--color-zinc-50);
-  --muted-foreground: var(--color-zinc-500);
+  --secondary: color-mix(in oklab, var(--color-black) 3%, transparent);
+  --secondary-foreground: var(--color-neutral-800);
+  --muted: color-mix(in oklab, var(--color-black) 4%, transparent);
+  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-black));
   --placeholder: var(--muted-foreground);
   --secondary-label: var(--muted-foreground);
   --icon-muted: var(--muted-foreground);
@@ -1187,16 +1188,16 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --message-action: var(--primary);
   --message-action-foreground: var(--primary-foreground);
   --message-action-hover: color-mix(in srgb, var(--primary) 90%, var(--background));
-  --accent: var(--color-zinc-100);
-  --accent-foreground: var(--color-zinc-900);
+  --accent: color-mix(in oklab, var(--color-black) 4%, transparent);
+  --accent-foreground: var(--color-neutral-900);
   --error: var(--color-red-500);
   --error-foreground: var(--color-red-700);
   --tool-error-icon: var(--error);
   --error-surface: color-mix(in srgb, var(--error) 8%, transparent);
   --destructive: var(--error);
-  --border: var(--color-zinc-200);
-  --input: var(--color-zinc-300);
-  --ring: var(--primary);
+  --border: color-mix(in oklab, var(--color-black) 7%, transparent);
+  --input: color-mix(in oklab, var(--color-black) 11%, transparent);
+  --ring: var(--color-neutral-400);
   --destructive-foreground: var(--error-foreground);
   --info: var(--color-blue-500);
   --info-foreground: var(--color-blue-700);
@@ -1209,8 +1210,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-700);
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
-  --update: var(--primary);
-  --update-foreground: var(--primary);
+  --update: var(--color-blue-500);
+  --update-foreground: var(--color-blue-600);
   /* Keep every sidebar primitive on the same light surface hierarchy, including
      portaled mobile sheets and settings navigation outside the app sidebar. */
   --sidebar: var(--color-zinc-50);
@@ -1234,33 +1235,38 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     /* The canvas is true black, matching the sidebar. Raised surfaces keep the tone they had
        over neutral-950, so cards, popovers, and the composer still lift. Borders and hover
        states provide separation without milky gray fills. */
-    --background: #000;
-    --surface-raised: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
+    /* Synara's near-black canvas: one step off pure black so glass and raised
+       surfaces read as layers. */
+    --background: #0e0e0e;
+    --surface-raised: color-mix(in srgb, var(--background) 97%, var(--color-white));
     --foreground: var(--color-neutral-100);
-    --card: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
+    --card: color-mix(in srgb, var(--background) 99%, var(--color-white));
     --card-foreground: var(--color-neutral-100);
-    --popover: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
+    --popover: color-mix(in srgb, var(--background) 97%, var(--color-white));
     --popover-foreground: var(--color-neutral-100);
-    --primary: oklch(0.571 0.21 264);
-    --secondary: --alpha(var(--color-white) / 3%);
+    --primary: var(--color-neutral-100);
+    --primary-foreground: var(--color-neutral-900);
+    --secondary: --alpha(var(--color-white) / 4%);
     --secondary-foreground: var(--color-neutral-100);
-    --muted: --alpha(var(--color-white) / 3%);
-    --muted-foreground: var(--color-neutral-400);
-    --accent: --alpha(var(--color-white) / 4%);
+    --muted: --alpha(var(--color-white) / 4%);
+    --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-white));
+    --accent: --alpha(var(--color-white) / 5%);
     --accent-foreground: var(--color-neutral-100);
     /* A user turn sits above the composer tone, level with the selected sidebar row. */
-    --message-surface: color-mix(in srgb, var(--color-neutral-950) 92%, var(--color-white));
+    --message-surface: color-mix(in srgb, var(--background) 91%, var(--color-white));
     --error: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
     --error-foreground: var(--color-red-400);
     --tool-error-icon: #fca5a5;
     --error-surface: color-mix(in srgb, var(--error) 16%, transparent);
-    --border: --alpha(var(--color-white) / 8%);
-    --input: --alpha(var(--color-white) / 11%);
+    --border: --alpha(var(--color-white) / 6%);
+    --input: --alpha(var(--color-white) / 9%);
+    --ring: var(--color-neutral-500);
     --info-foreground: var(--color-blue-400);
     --guest-foreground: var(--color-fuchsia-300);
     --success-foreground: var(--color-emerald-400);
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
+    --update: var(--color-blue-500);
     --update-foreground: var(--color-blue-400);
     --sidebar: var(--card);
     --sidebar-control-surface: var(--muted);
@@ -1277,37 +1283,37 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    zinc hierarchy: zinc-50 navigation, zinc-25 hover, and white selected/raised
    surfaces. */
 [data-app-sidebar] {
-  --background: var(--color-zinc-25);
-  --foreground: var(--color-zinc-900);
+  --background: #fcfcfc;
+  --foreground: var(--color-neutral-800);
   --card: var(--color-white);
-  --card-foreground: var(--color-zinc-900);
-  --accent: var(--color-zinc-100);
-  --accent-foreground: var(--color-zinc-900);
-  --muted: var(--color-zinc-50);
-  --muted-foreground: var(--color-zinc-500);
-  --border: var(--color-zinc-200);
-  --input: var(--color-zinc-300);
-  --sidebar: var(--color-zinc-50);
-  --sidebar-foreground: var(--color-zinc-900);
-  --sidebar-muted-foreground: var(--color-zinc-500);
-  --sidebar-control-surface: var(--color-zinc-100);
-  --sidebar-row-hover: var(--color-zinc-25);
-  --sidebar-row-active: var(--color-white);
-  --sidebar-row-selected: var(--color-white);
-  --sidebar-border: var(--color-zinc-200);
+  --card-foreground: var(--color-neutral-800);
+  --accent: rgb(0 0 0 / 4%);
+  --accent-foreground: var(--color-neutral-900);
+  --muted: rgb(0 0 0 / 3%);
+  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-black));
+  --border: rgb(0 0 0 / 7%);
+  --input: rgb(0 0 0 / 11%);
+  --sidebar: #f7f7f7;
+  --sidebar-foreground: var(--color-neutral-800);
+  --sidebar-muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-black));
+  --sidebar-control-surface: rgb(0 0 0 / 4%);
+  --sidebar-row-hover: rgb(0 0 0 / 3%);
+  --sidebar-row-active: rgb(0 0 0 / 6%);
+  --sidebar-row-selected: rgb(0 0 0 / 5%);
+  --sidebar-border: rgb(0 0 0 / 7%);
   --sidebar-stage-fade: var(--sidebar);
 
   @variant dark {
-    --background: #000;
-    --foreground: #f1f3f7;
-    --card: #000;
+    --background: #0e0e0e;
+    --foreground: #f1f1f1;
+    --card: #0e0e0e;
     --card-foreground: var(--foreground);
-    --accent: #191a1d;
-    --accent-foreground: #f7f9ff;
-    --muted: #0a0a0a;
-    --muted-foreground: #a3a3a3;
-    --border: rgb(255 255 255 / 8%);
-    --input: rgb(255 255 255 / 18%);
+    --accent: rgb(255 255 255 / 6%);
+    --accent-foreground: #f5f5f5;
+    --muted: rgb(255 255 255 / 4%);
+    --muted-foreground: #8f8f8f;
+    --border: rgb(255 255 255 / 6%);
+    --input: rgb(255 255 255 / 12%);
     --sidebar: var(--card);
     --sidebar-foreground: var(--foreground);
     --sidebar-muted-foreground: var(--muted-foreground);
@@ -2755,4 +2761,209 @@ code {
 
 .messages-timeline-scroll:focus-visible {
   outline: none;
+}
+
+/* ---------------------------------------------------------------------------
+   Window glass (Synara look). On the macOS desktop app the window draws a
+   vibrancy material behind a transparent page (see windowControlsOverlay.ts),
+   so the shell surfaces paint tints instead of solid fills and the wallpaper
+   blurs through. Raised surfaces keep their own fills.
+   --------------------------------------------------------------------------- */
+:root[data-window-translucency="window"] {
+  --window-glass-tint: rgb(252 252 252 / 70%);
+  --window-glass-sidebar-tint: rgb(246 246 246 / 48%);
+
+  @variant dark {
+    --window-glass-tint: rgb(14 14 14 / 72%);
+    --window-glass-sidebar-tint: rgb(8 8 8 / 46%);
+  }
+}
+
+:root[data-window-translucency="window"],
+:root[data-window-translucency="window"] body {
+  background: transparent !important;
+}
+
+:root[data-window-translucency="window"] [data-app-sidebar] [data-slot="sidebar-inner"] {
+  background-color: var(--window-glass-sidebar-tint);
+}
+
+:root[data-window-translucency="window"] [data-slot="sidebar-inset"] {
+  background-color: var(--window-glass-tint);
+}
+
+/* The chat's page fills sit directly on the inset tint; painting them would hide the glass. */
+:root[data-window-translucency="window"]
+  [data-slot="sidebar-inset"]
+  :is([data-chat-workspace], [data-chat-header], [data-workspace-area="conversation"]) {
+  background-color: transparent;
+}
+
+/* Activity orbs: the live row's icon while a model thinks or runs a tool. Three dots take a
+   formation per activity through these registered values, so a change of activity, or the next
+   row (which starts from the last orb's values), glides them into place. The turn and the pulse
+   are stepped like the row's shimmer and pause offscreen through --visible-animation-state. */
+@property --orb-spin {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --orb-d1-r {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --orb-d1-a {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+@property --orb-d1-s {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --orb-d2-r {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --orb-d2-a {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+@property --orb-d2-s {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --orb-d3-r {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --orb-d3-a {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+@property --orb-d3-s {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --orb-turn {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+
+.activity-orb {
+  --orb-spin: var(--orb-to-spin);
+  --orb-d1-r: var(--orb-to-d1-r);
+  --orb-d1-a: var(--orb-to-d1-a);
+  --orb-d1-s: var(--orb-to-d1-s);
+  --orb-d2-r: var(--orb-to-d2-r);
+  --orb-d2-a: var(--orb-to-d2-a);
+  --orb-d2-s: var(--orb-to-d2-s);
+  --orb-d3-r: var(--orb-to-d3-r);
+  --orb-d3-a: var(--orb-to-d3-a);
+  --orb-d3-s: var(--orb-to-d3-s);
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+  color: color-mix(in oklab, var(--foreground) 80%, transparent);
+  transition-property:
+    --orb-spin, --orb-d1-r, --orb-d1-a, --orb-d1-s, --orb-d2-r, --orb-d2-a, --orb-d2-s, --orb-d3-r,
+    --orb-d3-a, --orb-d3-s, scale, opacity;
+  transition-duration: 640ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation: activity-orb-turn 1.6s steps(32) infinite;
+  animation-play-state: var(--visible-animation-state, paused);
+
+  & > .activity-orb-dot {
+    --dot-turn: calc(var(--dot-a) + var(--orb-turn) * var(--orb-spin));
+    position: absolute;
+    top: calc(50% - 1.5px);
+    left: calc(50% - 1.5px);
+    width: 3px;
+    height: 3px;
+    border-radius: 9999px;
+    background: currentColor;
+    box-shadow: 0 0 4px color-mix(in oklab, currentColor 55%, transparent);
+    translate: calc(cos(var(--dot-turn)) * var(--dot-r)) calc(sin(var(--dot-turn)) * var(--dot-r));
+    scale: var(--dot-s);
+    animation: activity-orb-pulse 1.2s steps(24) infinite;
+    animation-play-state: var(--visible-animation-state, paused);
+  }
+
+  & > .activity-orb-dot:nth-child(1) {
+    --dot-r: var(--orb-d1-r);
+    --dot-a: var(--orb-d1-a);
+    --dot-s: var(--orb-d1-s);
+    animation-delay: 0s;
+  }
+
+  & > .activity-orb-dot:nth-child(2) {
+    --dot-r: var(--orb-d2-r);
+    --dot-a: var(--orb-d2-a);
+    --dot-s: var(--orb-d2-s);
+    animation-delay: 0.2s;
+  }
+
+  & > .activity-orb-dot:nth-child(3) {
+    --dot-r: var(--orb-d3-r);
+    --dot-a: var(--orb-d3-a);
+    --dot-s: var(--orb-d3-s);
+    animation-delay: 0.4s;
+  }
+}
+
+@starting-style {
+  .activity-orb {
+    scale: 0.4;
+    opacity: 0;
+  }
+
+  .activity-orb:not([data-orb-from="none"]) {
+    scale: 1;
+    opacity: 1;
+    --orb-spin: var(--orb-from-spin);
+    --orb-d1-r: var(--orb-from-d1-r);
+    --orb-d1-a: var(--orb-from-d1-a);
+    --orb-d1-s: var(--orb-from-d1-s);
+    --orb-d2-r: var(--orb-from-d2-r);
+    --orb-d2-a: var(--orb-from-d2-a);
+    --orb-d2-s: var(--orb-from-d2-s);
+    --orb-d3-r: var(--orb-from-d3-r);
+    --orb-d3-a: var(--orb-from-d3-a);
+    --orb-d3-s: var(--orb-from-d3-s);
+  }
+}
+
+@keyframes activity-orb-turn {
+  to {
+    --orb-turn: 360deg;
+  }
+}
+
+@keyframes activity-orb-pulse {
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-orb,
+  .activity-orb > .activity-orb-dot {
+    transition: none;
+    animation: none;
+  }
 }

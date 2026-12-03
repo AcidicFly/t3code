@@ -172,7 +172,26 @@ function getIconOption(
 }
 
 function getInitialWindowBackgroundColor(shouldUseDarkColors: boolean): string {
-  return shouldUseDarkColors ? "#000000" : "#ffffff";
+  return shouldUseDarkColors ? "#0e0e0e" : "#fcfcfc";
+}
+
+// macOS draws a blurred vibrancy material behind the page; the renderer tints over it
+// (`data-window-translucency`). A solid background color would cover the material.
+const TRANSLUCENT_WINDOW_BACKGROUND = "#00000000";
+
+function getMainWindowBackgroundColor(
+  shouldUseDarkColors: boolean,
+  platform: NodeJS.Platform,
+): string {
+  return platform === "darwin"
+    ? TRANSLUCENT_WINDOW_BACKGROUND
+    : getInitialWindowBackgroundColor(shouldUseDarkColors);
+}
+
+function getWindowMaterialOptions(
+  platform: NodeJS.Platform,
+): Pick<Electron.BrowserWindowConstructorOptions, "vibrancy" | "visualEffectState"> {
+  return platform === "darwin" ? { vibrancy: "under-window", visualEffectState: "active" } : {};
 }
 
 type DisplayBounds = Pick<Electron.Rectangle, "x" | "y" | "width" | "height">;
@@ -368,7 +387,7 @@ function syncWindowAppearance(
       return;
     }
 
-    window.setBackgroundColor(getInitialWindowBackgroundColor(shouldUseDarkColors));
+    window.setBackgroundColor(getMainWindowBackgroundColor(shouldUseDarkColors, platform));
     const { titleBarOverlay } = getWindowTitleBarOptions(shouldUseDarkColors, platform);
     if (hasTitleBarOverlay && typeof titleBarOverlay === "object") {
       window.setTitleBarOverlay(titleBarOverlay);
@@ -497,7 +516,8 @@ export const make = Effect.gen(function* () {
       show: false,
       autoHideMenuBar: true,
       ...(environment.platform === "darwin" ? { disableAutoHideCursor: true } : {}),
-      backgroundColor: getInitialWindowBackgroundColor(shouldUseDarkColors),
+      backgroundColor: getMainWindowBackgroundColor(shouldUseDarkColors, environment.platform),
+      ...getWindowMaterialOptions(environment.platform),
       ...iconOption,
       title: environment.displayName,
       ...getWindowTitleBarOptions(shouldUseDarkColors, environment.platform),

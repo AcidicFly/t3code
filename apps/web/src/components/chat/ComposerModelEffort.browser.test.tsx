@@ -146,3 +146,25 @@ it("focuses a reasoning level by its first letter without selecting it", async (
     .element(screen.getByRole("radio", { name: "High" }))
     .toHaveAttribute("aria-checked", "true");
 });
+
+it("steps the effort slider with Left and Right, and picks a level by its dot", async () => {
+  await using screen = await render(<Column />, { router: false }); // no routes involved
+  await userEvent.tab();
+  await expect.element(screen.getByRole("radio", { name: "Medium" })).toHaveFocus();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(screen.getByRole("radio", { name: "High" })).toHaveFocus();
+  await expect
+    .element(screen.getByRole("radio", { name: "High" }))
+    .toHaveAttribute("aria-checked", "true");
+  // The last level holds; Left steps back down.
+  await userEvent.keyboard("{ArrowRight}{ArrowLeft}");
+  await expect
+    .element(screen.getByRole("radio", { name: "Medium" }))
+    .toHaveAttribute("aria-checked", "true");
+
+  await userEvent.click(screen.getByRole("radio", { name: "Low" }));
+  await expect
+    .element(screen.getByRole("radio", { name: "Low" }))
+    .toHaveAttribute("aria-checked", "true");
+  await expect.element(screen.getByRole("radio", { name: "Low" })).toHaveFocus();
+});
