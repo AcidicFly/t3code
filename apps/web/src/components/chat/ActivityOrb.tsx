@@ -3,8 +3,8 @@ import type { CSSProperties } from "react";
 import type { WorkEntryIconName } from "./TimelineToolActivityIcon";
 
 /**
- * What the orbs are showing. Every mode places the same three dots, so a change of mode glides
- * them into the new formation instead of swapping icons.
+ * What the orb is showing. Each mode is a little dance for the same three dots, and a change of
+ * mode springs the dots from wherever they are into the next one, so activities flow together.
  */
 export type ActivityOrbMode =
   | "think"
@@ -14,87 +14,148 @@ export type ActivityOrbMode =
   | "search"
   | "web"
   | "agent"
-  | "work";
+  | "work"
+  | "compact";
 
-/** A dot's distance from the center in px, its angle in degrees, and its scale. */
-type Dot = readonly [radius: number, angle: number, scale: number];
+/** A dot's offset from the orb's center in px, and its scale. */
+type Pose = readonly [x: number, y: number, scale: number];
 
-type Formation = {
-  /** Turns per spin cycle: 0 holds still, negative turns the other way. Whole numbers only. */
-  spin: number;
-  dots: readonly [Dot, Dot, Dot];
+type Bezier = readonly [x1: number, y1: number, x2: number, y2: number];
+
+type Swing = {
+  /** The dot swings from here to `to` and back, over and over. */
+  from: Pose;
+  to: Pose;
+  /** How far it trails the first dot, as a fraction of a swing there and back. */
+  lag?: number;
 };
 
-const FORMATIONS: Record<ActivityOrbMode, Formation> = {
-  // A trail of shrinking dots circling: the model is thinking.
+type Dance = {
+  /** One swing from `from` to `to`, in ms. */
+  swingMs: number;
+  swingEase: Bezier;
+  /** Ms per turn of the whole formation: negative turns the other way, null holds it still. */
+  turnMs: number | null;
+  /** How many ways round a still formation looks the same, so it settles at the nearest one. */
+  symmetry: number;
+  dots: readonly [Swing, Swing, Swing];
+};
+
+const SINE: Bezier = [0.37, 0, 0.63, 1];
+
+function polar(radius: number, degrees: number, scale = 1): Pose {
+  const angle = (degrees * Math.PI) / 180;
+  return [radius * Math.cos(angle), radius * Math.sin(angle), scale];
+}
+
+const DANCES: Record<ActivityOrbMode, Dance> = {
+  // A triangle that turns while it breathes, gathering into a huddle and bursting back out.
   think: {
-    spin: 1,
+    swingMs: 360,
+    swingEase: [0.45, 0, 0.55, 1],
+    turnMs: 2000,
+    symmetry: 3,
     dots: [
-      [4.5, -90, 1],
-      [4.5, 30, 0.78],
-      [4.5, 150, 0.56],
+      { from: polar(5.5, -90), to: polar(1.6, -90) },
+      { from: polar(5.5, 30), to: polar(1.6, 30) },
+      { from: polar(5.5, 150), to: polar(1.6, 150) },
     ],
   },
-  // A row pulsing left to right, like a prompt waiting on output.
+  // A row with a wave rolling through it, left to right.
   run: {
-    spin: 0,
+    swingMs: 620,
+    swingEase: SINE,
+    turnMs: null,
+    symmetry: 2,
     dots: [
-      [5, 180, 0.9],
-      [0, 0, 0.9],
-      [5, 0, 0.9],
+      { from: [-5, 2.5, 1], to: [-5, -2.5, 1] },
+      { from: [0, 2.5, 1], to: [0, -2.5, 1], lag: 0.17 },
+      { from: [5, 2.5, 1], to: [5, -2.5, 1], lag: 0.34 },
     ],
   },
-  // A column pulsing top to bottom, like lines being read.
+  // A column swaying side to side, like eyes running down a page.
   read: {
-    spin: 0,
+    swingMs: 620,
+    swingEase: SINE,
+    turnMs: null,
+    symmetry: 2,
     dots: [
-      [5, -90, 0.9],
-      [0, 0, 0.9],
-      [5, 90, 0.9],
+      { from: [-2.5, -5, 1], to: [2.5, -5, 1] },
+      { from: [-2.5, 0, 1], to: [2.5, 0, 1], lag: 0.17 },
+      { from: [-2.5, 5, 1], to: [2.5, 5, 1], lag: 0.34 },
     ],
   },
-  // A rising stroke, like a pen.
+  // A rising stroke that bunches and stretches along itself, like a pen at work.
   edit: {
-    spin: 0,
+    swingMs: 440,
+    swingEase: SINE,
+    turnMs: null,
+    symmetry: 2,
     dots: [
-      [5, 135, 0.9],
-      [0, 0, 0.9],
-      [5, -45, 0.9],
+      { from: polar(6, 135), to: polar(3.5, 135) },
+      { from: polar(1, 135), to: polar(1, -45), lag: 0.12 },
+      { from: polar(3.5, -45), to: polar(6, -45), lag: 0.24 },
     ],
   },
-  // One dot sweeping round a larger one, like radar.
+  // Two dots sweeping round a larger one, like radar.
   search: {
-    spin: 2,
+    swingMs: 420,
+    swingEase: SINE,
+    turnMs: 1200,
+    symmetry: 1,
     dots: [
-      [0, 0, 1.25],
-      [5.5, -90, 0.72],
-      [5.5, -90, 0],
+      { from: [0, 0, 1.25], to: [0, 0, 1.5] },
+      { from: polar(4.5, -90), to: polar(6, -90) },
+      { from: polar(4.5, 90, 0.75), to: polar(6, 90, 0.75), lag: 0.5 },
     ],
   },
-  // A wide ring turning the other way.
+  // A wide triangle turning the other way, its corners wobbling in turn.
   web: {
-    spin: -1,
+    swingMs: 380,
+    swingEase: SINE,
+    turnMs: -2400,
+    symmetry: 3,
     dots: [
-      [5.5, -90, 0.8],
-      [5.5, 30, 0.8],
-      [5.5, 150, 0.8],
+      { from: polar(4.5, -90), to: polar(6, -90) },
+      { from: polar(4.5, 30), to: polar(6, 30), lag: 1 / 3 },
+      { from: polar(4.5, 150), to: polar(6, 150), lag: 2 / 3 },
     ],
   },
-  // Two dots orbiting a central one: work handed to another agent.
+  // Two dots orbiting a larger one, drifting in and out: work handed to another agent.
   agent: {
-    spin: 1,
+    swingMs: 480,
+    swingEase: SINE,
+    turnMs: 1500,
+    symmetry: 2,
     dots: [
-      [5, 0, 0.78],
-      [0, 0, 1.2],
-      [5, 180, 0.78],
+      { from: polar(6, 0, 0.85), to: polar(4, 0, 0.85) },
+      { from: [0, 0, 1.35], to: [0, 0, 1.35] },
+      { from: polar(6, 180, 0.85), to: polar(4, 180, 0.85), lag: 0.5 },
     ],
   },
+  // A triangle tumbling slowly, its corners breathing in turn.
   work: {
-    spin: 1,
+    swingMs: 500,
+    swingEase: SINE,
+    turnMs: 2600,
+    symmetry: 3,
     dots: [
-      [4, -90, 0.9],
-      [4, 30, 0.9],
-      [4, 150, 0.9],
+      { from: polar(5, -90), to: polar(3.5, -90) },
+      { from: polar(5, 30), to: polar(3.5, 30), lag: 1 / 3 },
+      { from: polar(5, 150), to: polar(3.5, 150), lag: 2 / 3 },
+    ],
+  },
+  // Context compaction: the outer dots squeeze into the middle one, which swells as it takes
+  // them in, then they pop back out. It lingers at each end, like a held breath.
+  compact: {
+    swingMs: 620,
+    swingEase: [0.7, 0, 0.3, 1],
+    turnMs: null,
+    symmetry: 2,
+    dots: [
+      { from: [-6, 0, 1], to: [-0.8, 0, 0.7] },
+      { from: [0, 0, 1], to: [0, 0, 1.7] },
+      { from: [6, 0, 1], to: [0.8, 0, 0.7] },
     ],
   },
 };
@@ -124,120 +185,264 @@ export function activityOrbMode(icon: WorkEntryIconName | undefined): ActivityOr
   }
 }
 
-function formationVars(prefix: "to" | "from", formation: Formation) {
-  const vars: Record<string, string> = {};
-  formation.dots.forEach(([radius, angle, scale], index) => {
-    vars[`--orb-${prefix}-d${index + 1}-r`] = `${radius}px`;
-    vars[`--orb-${prefix}-d${index + 1}-a`] = `${angle}deg`;
-    vars[`--orb-${prefix}-d${index + 1}-s`] = String(scale);
-  });
-  return vars;
+/** Orbs in the same thread hand off to each other; those elsewhere keep to themselves. */
+export function activityOrbScope(
+  thread: { environmentId: string; threadId: string } | null | undefined,
+) {
+  return thread ? `${thread.environmentId}:${thread.threadId}` : "draft";
 }
 
-/** The spin's cycle and steps, and the glide between formations. Keep in step with index.css. */
-const SPIN_MS = 1600;
-const SPIN_STEPS = 32;
-const GLIDE_MS = 640;
-
 /**
- * A new orb starts from the one still showing in the same timeline, or shown there this
- * recently, so the next row's dots glide on from where the last row's were; a fresh one grows in.
+ * The spring a new orb's dots ride in on, sampled once for CSS's `linear()` and for modelling a
+ * handoff here, so both agree. It overshoots a little, for a bit of bounce.
  */
-const HANDOFF_MS = 1500;
+const GLIDE_MS = 720;
+const GLIDE_STEPS = 40;
+const GLIDE_SAMPLES = Array.from({ length: GLIDE_STEPS + 1 }, (_, index) => {
+  if (index === GLIDE_STEPS) return 1;
+  const t = index / GLIDE_STEPS;
+  const damping = 0.6;
+  const stiffness = 10;
+  const damped = stiffness * Math.sqrt(1 - damping ** 2);
+  const decay = Math.exp(-damping * stiffness * t);
+  const value =
+    1 - decay * (Math.cos(damped * t) + ((damping * stiffness) / damped) * Math.sin(damped * t));
+  return Math.round(value * 1000) / 1000;
+});
+const GLIDE_EASE = `linear(${GLIDE_SAMPLES.join(", ")})`;
+
+function glideProgress(elapsed: number) {
+  const position = Math.min(1, Math.max(0, elapsed / GLIDE_MS)) * GLIDE_STEPS;
+  const index = Math.floor(position);
+  if (index >= GLIDE_STEPS) return 1;
+  const start = GLIDE_SAMPLES[index]!;
+  return start + (GLIDE_SAMPLES[index + 1]! - start) * (position - index);
+}
+
+/** CSS's cubic-bezier(), for modelling a swing at a given moment. */
+function cubicBezier([x1, y1, x2, y2]: Bezier) {
+  const cx = 3 * x1;
+  const bx = 3 * (x2 - x1) - cx;
+  const ax = 1 - cx - bx;
+  const cy = 3 * y1;
+  const by = 3 * (y2 - y1) - cy;
+  const ay = 1 - cy - by;
+  const sampleX = (t: number) => ((ax * t + bx) * t + cx) * t;
+  const sampleY = (t: number) => ((ay * t + by) * t + cy) * t;
+  return (x: number) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let low = 0;
+    let high = 1;
+    let t = x;
+    for (let step = 0; step < 24; step++) {
+      if (sampleX(t) < x) low = t;
+      else high = t;
+      t = (low + high) / 2;
+    }
+    return sampleY(t);
+  };
+}
+
+const swingEases = new Map<Bezier, (x: number) => number>();
+function swingEase(dance: Dance) {
+  let ease = swingEases.get(dance.swingEase);
+  if (!ease) {
+    ease = cubicBezier(dance.swingEase);
+    swingEases.set(dance.swingEase, ease);
+  }
+  return ease;
+}
+
+/** Where a dot starts its swing, as a fraction of a swing there and back. */
+function swingOffset(swing: Swing) {
+  return (1 - (swing.lag ?? 0)) % 1;
+}
+
+/** A dot's pose `elapsed` ms into its dance, as the CSS animation places it. */
+function swingPose(dance: Dance, swing: Swing, elapsed: number): Pose {
+  const local = elapsed + swingOffset(swing) * 2 * dance.swingMs;
+  const iteration = Math.floor(local / dance.swingMs);
+  const progress = local / dance.swingMs - iteration;
+  // Alternate iterations play back from `to`, and the easing follows the direction of play.
+  const eased = swingEase(dance)(iteration % 2 === 0 ? progress : 1 - progress);
+  const [fx, fy, fs] = swing.from;
+  const [tx, ty, ts] = swing.to;
+  return [fx + (tx - fx) * eased, fy + (ty - fy) * eased, fs + (ts - fs) * eased];
+}
+
+/** How far each dot starts from its dance, springing back to it: px offsets and a scale. */
+type Glide = readonly [dx: number, dy: number, scale: number];
 
 type ShownOrb = {
   mode: ActivityOrbMode;
   /** `performance.now()` when it appeared, and when it went. */
   shownAt: number;
   endedAt: number | null;
-  /** How far into a spin cycle it started, in ms. */
-  phase: number;
-  /** The turn it settled from, in degrees. */
+  /** The formation's resting turn and how far off it started, in degrees. */
+  rest: number;
   settleFrom: number;
+  glides: readonly [Glide, Glide, Glide];
 };
+
+/**
+ * A new orb starts from the one still showing in the same timeline, or shown there this
+ * recently, so the next row's dots spring on from where the last row's were; a fresh one bursts
+ * out of its center.
+ */
+const HANDOFF_MS = 1500;
 const lastShown = new Map<string, ShownOrb>();
 
 function wrap(value: number, period: number) {
   return ((value % period) + period) % period;
 }
 
-/** How far an orb's formation had turned at `at`, in degrees. Offscreen pauses are ignored. */
-function turnAt(orb: ShownOrb, at: number) {
+/** The formation's turn and each dot's pose in it, at `at`. Offscreen pauses are ignored. */
+function orbAt(orb: ShownOrb, at: number) {
+  const dance = DANCES[orb.mode];
   const elapsed = Math.max(0, at - orb.shownAt);
-  // The glide eases out like cubic-bezier(0.22, 1, 0.36, 1), an ease-out quint.
-  const settling = orb.settleFrom * (1 - Math.min(1, elapsed / GLIDE_MS)) ** 5;
-  const spin = FORMATIONS[orb.mode].spin;
-  if (spin === 0) return settling;
-  const step = Math.floor((wrap(orb.phase + elapsed, SPIN_MS) / SPIN_MS) * SPIN_STEPS);
-  return settling + (step / SPIN_STEPS) * 360 * spin;
+  const glide = glideProgress(elapsed);
+  const turn =
+    dance.turnMs === null
+      ? orb.rest + orb.settleFrom * (1 - glide)
+      : orb.rest + (360 * elapsed) / dance.turnMs;
+  const poses = dance.dots.map((swing, index): Pose => {
+    const [x, y, scale] = swingPose(dance, swing, elapsed);
+    const [dx, dy, ds] = orb.glides[index]!;
+    return [x + dx * (1 - glide), y + dy * (1 - glide), scale * (ds + (1 - ds) * glide)];
+  });
+  return { turn, poses };
 }
 
-type Handoff = { from: ActivityOrbMode; phase: number; settleFrom: number };
+const ORDERS = [
+  [0, 1, 2],
+  [0, 2, 1],
+  [1, 0, 2],
+  [1, 2, 0],
+  [2, 0, 1],
+  [2, 1, 0],
+] as const;
 
 /**
- * Where a new orb picks up. A spinning formation starts its cycle at the angle the last one had
- * reached; a still one starts turned that far and settles upright as its dots glide.
+ * Where a new orb picks up. Its formation starts at the turn the last one reached: one that
+ * turns carries on from there, a still one settles to the nearest way up it looks the same,
+ * tipping over as it goes. Each dot springs from the last orb's nearest dot.
  */
-function handoff(scope: string, mode: ActivityOrbMode, now: number): Handoff | null {
+function startOrb(scope: string, mode: ActivityOrbMode, now: number): ShownOrb {
+  const dance = DANCES[mode];
+  const starts = dance.dots.map((swing) => swingPose(dance, swing, 0));
   const last = lastShown.get(scope);
-  if (!last || (last.endedAt !== null && now - last.endedAt > HANDOFF_MS)) return null;
-  const turn = turnAt(last, last.endedAt ?? now);
-  const spin = FORMATIONS[mode].spin;
-  if (spin === 0) {
-    const settleFrom = wrap(turn, 360);
+  if (!last || (last.endedAt !== null && now - last.endedAt > HANDOFF_MS)) {
     return {
-      from: last.mode,
-      phase: 0,
-      settleFrom: settleFrom > 180 ? settleFrom - 360 : settleFrom,
+      mode,
+      shownAt: now,
+      endedAt: null,
+      rest: 0,
+      settleFrom: 0,
+      glides: [
+        [-starts[0]![0], -starts[0]![1], 0],
+        [-starts[1]![0], -starts[1]![1], 0],
+        [-starts[2]![0], -starts[2]![1], 0],
+      ],
     };
   }
-  // Mid-step, so the stepped spin lands on the angle rather than a step either side of it.
-  const step = Math.round(wrap(turn / (360 * spin), 1) * SPIN_STEPS) % SPIN_STEPS;
-  return { from: last.mode, phase: ((step + 0.5) / SPIN_STEPS) * SPIN_MS, settleFrom: 0 };
+  const { turn, poses } = orbAt(last, last.endedAt ?? now);
+  let rest = wrap(turn, 360);
+  let settleFrom = 0;
+  if (dance.turnMs === null) {
+    const step = 360 / dance.symmetry;
+    const target = Math.round(turn / step) * step;
+    rest = wrap(target, 360);
+    settleFrom = turn - target;
+  }
+  let best: (typeof ORDERS)[number] = ORDERS[0];
+  let bestCost = Infinity;
+  for (const order of ORDERS) {
+    const cost = order.reduce<number>((sum, from, index) => {
+      const [x, y] = poses[from]!;
+      const [sx, sy] = starts[index]!;
+      return sum + (x - sx) ** 2 + (y - sy) ** 2;
+    }, 0);
+    if (cost < bestCost) {
+      best = order;
+      bestCost = cost;
+    }
+  }
+  const glide = (index: 0 | 1 | 2): Glide => {
+    const [x, y, scale] = poses[best[index]]!;
+    const [sx, sy, sScale] = starts[index]!;
+    return [x - sx, y - sy, scale / sScale];
+  };
+  return {
+    mode,
+    shownAt: now,
+    endedAt: null,
+    rest,
+    settleFrom,
+    glides: [glide(0), glide(1), glide(2)],
+  };
+}
+
+function px(value: number) {
+  return `${Math.round(value * 100) / 100}px`;
+}
+
+function swingStyle(dance: Dance, swing: Swing) {
+  return {
+    "--dot-ax": px(swing.from[0]),
+    "--dot-ay": px(swing.from[1]),
+    "--dot-as": String(swing.from[2]),
+    "--dot-bx": px(swing.to[0]),
+    "--dot-by": px(swing.to[1]),
+    "--dot-bs": String(swing.to[2]),
+    "--dot-delay": `${-Math.round(swingOffset(swing) * 2 * dance.swingMs)}ms`,
+  } as CSSProperties;
 }
 
 /**
- * The live row's icon while a model works. The formation spins on the compositor and pauses
- * when it holds still and wherever the row's `--visible-animation-state` pauses it; the dots'
- * positions change only while gliding between formations. Give each mode its own key, so a
- * change of mode hands off like the next row does.
+ * The live row's icon while a model works, or while context is compacted. The dances run on the
+ * compositor and pause wherever the row's `--visible-animation-state` pauses them. Give each
+ * mode its own key, so a change of mode hands off like the next row does.
  */
 export function ActivityOrb(props: {
   mode: ActivityOrbMode;
-  /** The timeline this orb belongs to; side-by-side chats keep their own handoffs. */
+  /** The timeline this orb belongs to, from `activityOrbScope`. */
   scope: string;
 }) {
-  const formation = FORMATIONS[props.mode];
+  const dance = DANCES[props.mode];
   return (
     <span
       aria-hidden="true"
       className="activity-orb"
       data-orb-mode={props.mode}
-      data-orb-still={formation.spin === 0 ? "true" : undefined}
-      style={{ "--orb-spin": formation.spin, ...formationVars("to", formation) } as CSSProperties}
+      data-orb-turning={dance.turnMs === null ? undefined : "true"}
+      style={
+        {
+          "--orb-swing-ms": `${dance.swingMs}ms`,
+          "--orb-swing-ease": `cubic-bezier(${dance.swingEase.join(", ")})`,
+          "--orb-glide-ms": `${GLIDE_MS}ms`,
+          "--orb-glide-ease": GLIDE_EASE,
+          ...(dance.turnMs === null
+            ? {}
+            : {
+                "--orb-turn-ms": `${Math.abs(dance.turnMs)}ms`,
+                "--orb-turn": dance.turnMs < 0 ? "-360deg" : "360deg",
+              }),
+        } as CSSProperties
+      }
       ref={(element) => {
         if (!element) return;
         const { mode, scope } = props;
-        const now = performance.now();
-        // Set before the orb's first style, so its starting style is the last orb's.
-        const start = handoff(scope, mode, now);
-        if (start) {
-          element.dataset.orbFrom = start.from;
-          for (const [name, value] of Object.entries(
-            formationVars("from", FORMATIONS[start.from]),
-          )) {
-            element.style.setProperty(name, value);
-          }
-          element.style.setProperty("--orb-settle-from", `${start.settleFrom}deg`);
-          element.style.setProperty("--orb-phase", `${-start.phase}ms`);
-        }
-        const shown: ShownOrb = {
-          mode,
-          shownAt: now,
-          endedAt: null,
-          phase: start?.phase ?? 0,
-          settleFrom: start?.settleFrom ?? 0,
-        };
+        // Set before the orb's first style, so its dots start where the last orb's were.
+        const shown = startOrb(scope, mode, performance.now());
+        element.style.setProperty("--orb-rest", `${shown.rest}deg`);
+        element.style.setProperty("--orb-settle-from", `${shown.settleFrom}deg`);
+        element.querySelectorAll<HTMLElement>(".activity-orb-glide").forEach((dot, index) => {
+          const [dx, dy, scale] = shown.glides[index]!;
+          dot.style.setProperty("--dot-gx", px(dx));
+          dot.style.setProperty("--dot-gy", px(dy));
+          dot.style.setProperty("--dot-gs", String(Math.round(scale * 1000) / 1000));
+        });
         lastShown.set(scope, shown);
         return () => {
           shown.endedAt = performance.now();
@@ -250,10 +455,15 @@ export function ActivityOrb(props: {
         };
       }}
     >
-      <span className="activity-orb-spin">
-        <span className="activity-orb-dot" />
-        <span className="activity-orb-dot" />
-        <span className="activity-orb-dot" />
+      <span className="activity-orb-turn">
+        {dance.dots.map((swing, index) => (
+          // oxlint-disable-next-line react/no-array-index-key -- the three dots never reorder
+          <span key={index} className="activity-orb-glide">
+            <span className="activity-orb-swing" style={swingStyle(dance, swing)}>
+              <span className="activity-orb-dot" />
+            </span>
+          </span>
+        ))}
       </span>
     </span>
   );

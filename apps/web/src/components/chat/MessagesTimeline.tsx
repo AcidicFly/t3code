@@ -121,6 +121,7 @@ import {
   type TimelineRow,
 } from "./timelineRowContext";
 import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
+import { ActivityOrb, activityOrbScope } from "./ActivityOrb";
 import {
   WorkGroupSection,
   WorkingTimelineRow,
@@ -1776,18 +1777,24 @@ function ContextCompactionTimelineRow({
   row: Extract<TimelineRow, { kind: "context-compaction" }>;
 }) {
   const gt = useGT();
+  const { threadRef } = use(TimelineRowCtx);
   const label =
     row.title && row.compacted
       ? row.tokenCounts
         ? gt`${{ title: row.title }} ${{ before: row.tokenCounts.before }} → ${{ after: row.tokenCounts.after }} tokens`
         : row.title
       : row.label;
-  const content = (
+  // The shimmer's copy keeps the orb's space and leaves the orb unhighlighted.
+  const content = (shimmerCopy: boolean) => (
     <span className="flex min-w-0 items-center gap-1.5">
       {row.failed ? (
         <CircleAlertIcon aria-hidden="true" className="size-3 shrink-0" />
-      ) : (
+      ) : !row.active ? (
         <Minimize2Icon aria-hidden="true" className="size-3" />
+      ) : shimmerCopy ? (
+        <span aria-hidden="true" className="size-4 shrink-0" />
+      ) : (
+        <ActivityOrb mode="compact" scope={activityOrbScope(threadRef)} />
       )}
       {row.tokenCounts ? (
         <>
@@ -1828,8 +1835,8 @@ function ContextCompactionTimelineRow({
         ref={row.active ? observeVisibleAnimation : undefined}
         className="relative min-w-0 overflow-hidden"
       >
-        {content}
-        {row.active ? <ActivityShimmerOverlay>{content}</ActivityShimmerOverlay> : null}
+        {content(false)}
+        {row.active ? <ActivityShimmerOverlay>{content(true)}</ActivityShimmerOverlay> : null}
       </span>
       <span className={cn("h-px flex-1", row.failed ? "bg-destructive/30" : "bg-border/70")} />
     </div>

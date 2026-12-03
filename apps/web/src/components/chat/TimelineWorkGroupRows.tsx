@@ -18,7 +18,7 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
 import ChatMarkdown from "../ChatMarkdown";
 import { assetMediaActionsSource } from "./ChatMarkdownMedia";
-import { Minimize2Icon, XIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
 import {
@@ -30,7 +30,12 @@ import {
 } from "./MessagesTimeline.logic";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
-import { ActivityOrb, activityOrbMode, type ActivityOrbMode } from "./ActivityOrb";
+import {
+  ActivityOrb,
+  activityOrbMode,
+  activityOrbScope,
+  type ActivityOrbMode,
+} from "./ActivityOrb";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
@@ -345,21 +350,26 @@ function ExpandedWorkGroupEntries({
 const workEntryKey = (entry: TimelineWorkEntry) => entry.id;
 
 export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
+  const { threadRef } = use(TimelineRowCtx);
   const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
     use(TimelineRowActivityCtx);
   const compacting = row.compacting === true || isCompacting;
   const shimmer = isPreparingWorktree || compacting;
-  const label = isPreparingWorktree ? (
-    <T>Setting up worktree…</T>
-  ) : compacting ? (
-    <CompactingLabel createdAt={row.createdAt} />
-  ) : row.createdAt ? (
-    <T>
-      Working for <WorkingTimer createdAt={row.createdAt} />
-    </T>
-  ) : (
-    <T>Working...</T>
-  );
+  const label = (shimmerCopy: boolean) =>
+    isPreparingWorktree ? (
+      <T>Setting up worktree…</T>
+    ) : compacting ? (
+      <CompactingLabel
+        createdAt={row.createdAt}
+        orbScope={shimmerCopy ? null : activityOrbScope(threadRef)}
+      />
+    ) : row.createdAt ? (
+      <T>
+        Working for <WorkingTimer createdAt={row.createdAt} />
+      </T>
+    ) : (
+      <T>Working...</T>
+    );
   return (
     <div className="border-b border-border/60 pb-2 pt-1">
       <div className="flex h-6 min-w-0 items-baseline gap-2 px-1 text-sm leading-relaxed text-muted-foreground tabular-nums">
@@ -367,8 +377,8 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
           ref={shimmer ? observeVisibleAnimation : undefined}
           className="relative shrink-0 overflow-hidden whitespace-nowrap"
         >
-          {label}
-          {shimmer ? <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay> : null}
+          {label(false)}
+          {shimmer ? <ActivityShimmerOverlay>{label(true)}</ActivityShimmerOverlay> : null}
         </span>
         {backgroundWorktreeSetup ? (
           <BackgroundWorktreeSetupChip snapshot={backgroundWorktreeSetup} />
@@ -415,10 +425,21 @@ function BackgroundWorktreeSetupChip({ snapshot }: { snapshot: WorktreeSetupSnap
   );
 }
 
-function CompactingLabel({ createdAt }: { createdAt: string | null }) {
+function CompactingLabel({
+  createdAt,
+  orbScope,
+}: {
+  createdAt: string | null;
+  /** The orb's timeline; null keeps its space empty, for the shimmer's copy. */
+  orbScope: string | null;
+}) {
   return (
     <span className="inline-flex items-center gap-1.5">
-      <Minimize2Icon aria-hidden="true" className="size-3" />
+      {orbScope === null ? (
+        <span aria-hidden="true" className="size-4 shrink-0" />
+      ) : (
+        <ActivityOrb mode="compact" scope={orbScope} />
+      )}
       {createdAt ? (
         <span>
           <T>
@@ -505,7 +526,7 @@ function LiveActivityRow({
   const showShimmer = animated && shimmer;
   // A provider's own starting icon stays; everything else live shows an orb for what it is doing.
   const orb = animated && iconName && !iconNode ? activityOrbMode(iconName) : null;
-  const orbScope = threadRef ? `${threadRef.environmentId}:${threadRef.threadId}` : "draft";
+  const orbScope = activityOrbScope(threadRef);
   return (
     <div
       ref={animated ? observeVisibleAnimation : undefined}

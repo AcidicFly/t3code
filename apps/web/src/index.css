@@ -2791,186 +2791,115 @@ code {
   }
 }
 
-/* Activity orbs: the live row's icon while a model thinks or runs a tool. Three dots take a
-   formation per activity through these registered values, and a new orb starts from the last
-   one's values, so the next activity glides them into place. The spin and the pulse are stepped
-   compositor animations that pause offscreen through --visible-animation-state; the dots'
-   custom properties change only during a glide. */
-@property --orb-d1-r {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0px;
-}
-@property --orb-d1-a {
-  syntax: "<angle>";
-  inherits: true;
-  initial-value: 0deg;
-}
-@property --orb-d1-s {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 0;
-}
-@property --orb-d2-r {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0px;
-}
-@property --orb-d2-a {
-  syntax: "<angle>";
-  inherits: true;
-  initial-value: 0deg;
-}
-@property --orb-d2-s {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 0;
-}
-@property --orb-d3-r {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0px;
-}
-@property --orb-d3-a {
-  syntax: "<angle>";
-  inherits: true;
-  initial-value: 0deg;
-}
-@property --orb-d3-s {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 0;
-}
-
+/* Activity orbs: the live row's icon while a model works or compacts context. Three dots dance
+   per activity, each swinging between two poses while the formation turns or holds still, and a
+   new orb starts its dots where the last one left them, so they spring from one dance into the
+   next. ActivityOrb.tsx sets each dance and models it to hand off. The dances pause offscreen
+   through --visible-animation-state; the springs between them always finish. */
 .activity-orb {
-  --orb-d1-r: var(--orb-to-d1-r);
-  --orb-d1-a: var(--orb-to-d1-a);
-  --orb-d1-s: var(--orb-to-d1-s);
-  --orb-d2-r: var(--orb-to-d2-r);
-  --orb-d2-a: var(--orb-to-d2-a);
-  --orb-d2-s: var(--orb-to-d2-s);
-  --orb-d3-r: var(--orb-to-d3-r);
-  --orb-d3-a: var(--orb-to-d3-a);
-  --orb-d3-s: var(--orb-to-d3-s);
   position: relative;
   display: block;
   flex-shrink: 0;
   width: 1rem;
   height: 1rem;
-  color: color-mix(in oklab, var(--foreground) 80%, transparent);
-  rotate: 0deg;
-  /* ActivityOrb.tsx models this glide and the spin below to hand off between orbs. */
-  transition-property:
-    --orb-d1-r, --orb-d1-a, --orb-d1-s, --orb-d2-r, --orb-d2-a, --orb-d2-s, --orb-d3-r, --orb-d3-a,
-    --orb-d3-s, rotate, scale, opacity;
-  transition-duration: 640ms;
-  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  color: color-mix(in oklab, var(--foreground) 85%, transparent);
 
-  & > .activity-orb-spin {
+  & > .activity-orb-turn {
     position: absolute;
     inset: 0;
-    /* A handed-off orb starts partway through its cycle, at the angle the last one reached. */
-    animation: activity-orb-spin 1.6s steps(32) var(--orb-phase, 0ms) infinite;
+    rotate: var(--orb-rest, 0deg);
+    animation: activity-orb-settle var(--orb-glide-ms) var(--orb-glide-ease) both;
+  }
+
+  &[data-orb-turning] > .activity-orb-turn {
+    animation: activity-orb-turn var(--orb-turn-ms) linear infinite;
     animation-play-state: var(--visible-animation-state, paused);
   }
 
-  &[data-orb-still] > .activity-orb-spin {
-    animation-play-state: paused;
-  }
-
-  & .activity-orb-dot {
+  & .activity-orb-glide {
     position: absolute;
     top: calc(50% - 1.5px);
     left: calc(50% - 1.5px);
     width: 3px;
     height: 3px;
-    border-radius: 9999px;
-    background: currentColor;
-    box-shadow: 0 0 4px color-mix(in oklab, currentColor 55%, transparent);
-    translate: calc(cos(var(--dot-a)) * var(--dot-r)) calc(sin(var(--dot-a)) * var(--dot-r));
-    scale: var(--dot-s);
-    opacity: 0.4;
-    animation: activity-orb-pulse 1.2s infinite;
+    animation: activity-orb-glide var(--orb-glide-ms) var(--orb-glide-ease) both;
+  }
+
+  & .activity-orb-swing,
+  & .activity-orb-dot {
+    position: absolute;
+    inset: 0;
+  }
+
+  & .activity-orb-swing {
+    translate: var(--dot-ax) var(--dot-ay);
+    scale: var(--dot-as);
+    animation: activity-orb-swing var(--orb-swing-ms) var(--orb-swing-ease) var(--dot-delay)
+      infinite alternate both;
     animation-play-state: var(--visible-animation-state, paused);
   }
 
-  & .activity-orb-dot:nth-child(1) {
-    --dot-r: var(--orb-d1-r);
-    --dot-a: var(--orb-d1-a);
-    --dot-s: var(--orb-d1-s);
-    animation-delay: 0s;
-  }
-
-  & .activity-orb-dot:nth-child(2) {
-    --dot-r: var(--orb-d2-r);
-    --dot-a: var(--orb-d2-a);
-    --dot-s: var(--orb-d2-s);
-    animation-delay: 0.2s;
-  }
-
-  & .activity-orb-dot:nth-child(3) {
-    --dot-r: var(--orb-d3-r);
-    --dot-a: var(--orb-d3-a);
-    --dot-s: var(--orb-d3-s);
-    animation-delay: 0.4s;
+  & .activity-orb-dot {
+    border-radius: 9999px;
+    background: currentColor;
+    box-shadow: 0 0 3px color-mix(in oklab, currentColor 45%, transparent);
+    animation: activity-orb-grow var(--orb-glide-ms) var(--orb-glide-ease) both;
   }
 }
 
-@starting-style {
-  .activity-orb {
-    scale: 0.4;
-    opacity: 0;
+@keyframes activity-orb-turn {
+  from {
+    rotate: var(--orb-rest, 0deg);
   }
-
-  /* Set by ActivityOrb before the orb's first style when the last orb hands off to it. */
-  .activity-orb[data-orb-from] {
-    scale: 1;
-    opacity: 1;
-    rotate: var(--orb-settle-from, 0deg);
-    --orb-d1-r: var(--orb-from-d1-r);
-    --orb-d1-a: var(--orb-from-d1-a);
-    --orb-d1-s: var(--orb-from-d1-s);
-    --orb-d2-r: var(--orb-from-d2-r);
-    --orb-d2-a: var(--orb-from-d2-a);
-    --orb-d2-s: var(--orb-from-d2-s);
-    --orb-d3-r: var(--orb-from-d3-r);
-    --orb-d3-a: var(--orb-from-d3-a);
-    --orb-d3-s: var(--orb-from-d3-s);
-  }
-}
-
-/* --orb-spin is a whole number set once per orb, so the keyframes never change mid-cycle. */
-@keyframes activity-orb-spin {
   to {
-    rotate: calc(360deg * var(--orb-spin, 0));
+    rotate: calc(var(--orb-rest, 0deg) + var(--orb-turn));
   }
 }
 
-/* Duty-cycled like status-pulse: each dot holds dim, then steps up and back down. */
-@keyframes activity-orb-pulse {
-  0% {
-    opacity: 0.4;
-    animation-timing-function: steps(3);
+/* A still formation tips from the turn the last orb reached to its own resting turn. */
+@keyframes activity-orb-settle {
+  from {
+    rotate: calc(var(--orb-rest, 0deg) + var(--orb-settle-from, 0deg));
   }
-  20% {
-    opacity: 1;
-    animation-timing-function: steps(3);
+  to {
+    rotate: var(--orb-rest, 0deg);
   }
-  40%,
-  100% {
-    opacity: 0.4;
+}
+
+@keyframes activity-orb-glide {
+  from {
+    translate: var(--dot-gx, 0px) var(--dot-gy, 0px);
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+@keyframes activity-orb-grow {
+  from {
+    scale: var(--dot-gs, 1);
+  }
+  to {
+    scale: 1;
+  }
+}
+
+@keyframes activity-orb-swing {
+  from {
+    translate: var(--dot-ax) var(--dot-ay);
+    scale: var(--dot-as);
+  }
+  to {
+    translate: var(--dot-bx) var(--dot-by);
+    scale: var(--dot-bs);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .activity-orb,
-  .activity-orb > .activity-orb-spin,
+  .activity-orb > .activity-orb-turn,
+  .activity-orb .activity-orb-glide,
+  .activity-orb .activity-orb-swing,
   .activity-orb .activity-orb-dot {
-    transition: none;
     animation: none;
-  }
-
-  .activity-orb .activity-orb-dot {
-    opacity: 0.8;
   }
 }
