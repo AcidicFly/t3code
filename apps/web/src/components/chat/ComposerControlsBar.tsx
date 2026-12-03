@@ -269,7 +269,7 @@ export function ComposerControlsBar(props: {
       <>
         {restingBlockDefs.map((def, index) => {
           const hidden = index >= restingBlockDefs.length - restingHiddenBlockCount;
-          return (
+          const block = (
             <div
               key={def.id}
               data-resting-block={def.id}
@@ -280,7 +280,6 @@ export function ComposerControlsBar(props: {
               inert={hidden || undefined}
               className={cn(
                 "flex w-max min-w-max shrink-0 items-center gap-1",
-                def.id === "mode" && !composerControlsCollapsed && "me-auto",
                 hidden && "pointer-events-none invisible absolute",
                 index >= restingBlockDefs.length - iconOnlyBlockCount &&
                   "[&_[data-composer-control-label]]:pointer-events-none [&_[data-composer-control-label]]:invisible [&_[data-composer-control-label]]:absolute [&_[data-composer-control-label]]:w-max [&_[data-composer-control-label]]:max-w-none [&_[data-composer-control-compact-icon]]:[visibility:inherit] [&_[data-composer-control-compact-icon]]:relative",
@@ -288,6 +287,15 @@ export function ComposerControlsBar(props: {
             >
               {def.content}
             </div>
+          );
+          // Permissions lead the footer. The free space sits on a wrapper the layout does not
+          // measure, so a compacted block can measure as fitting again when the footer widens.
+          return def.id === "mode" && !composerControlsCollapsed ? (
+            <div key={def.id} className="me-auto flex shrink-0">
+              {block}
+            </div>
+          ) : (
+            block
           );
         })}
         {composerModelPicker}

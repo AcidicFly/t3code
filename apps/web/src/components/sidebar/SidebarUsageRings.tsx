@@ -7,11 +7,15 @@ import {
   type LimitPool,
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
-import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
+import {
+  cursorUsageWindowDetails,
+  formatDuration,
+  formatResetsIn,
+} from "@t3tools/shared/usageLimitsCopy";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
-import { memo, useState } from "react";
+import { memo, useId, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { environmentPresentations } from "../../state/presentation";
@@ -21,32 +25,38 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SidebarMenuButton, useSidebarMobile } from "../ui/sidebar";
-import { remainingTone, runsOutIn } from "./sidebarUsageRings.logic";
+import { remainingTone, windowForecast } from "./sidebarUsageRings.logic";
 
 const RING_SIZE = 28;
 const RING_STROKE = 2.5;
 const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
-function UsageWindowRow(props: { window: LimitPoolWindow; now: number }) {
+function UsageWindowRow(props: {
+  window: LimitPoolWindow;
+  /** Cursor names some windows itself and leaves others unnamed (null). */
+  label: string | null;
+  now: number;
+}) {
   const gt = useGT();
   const m = useMessages();
   const { window, now } = props;
   const remaining = Math.max(0, Math.min(100, window.remainingPercent));
-  const resetAt = window.resets.find((reset) => reset.at > now)?.at;
-  const reserve =
-    window.paceRemainingPercent === null ? null : remaining - window.paceRemainingPercent;
-  const runsOut = runsOutIn(window, now);
+  const nextReset = window.resets.find((reset) => reset.at > now);
+  const resetsIn = nextReset ? formatResetsIn(nextReset.member.window, now, m) : null;
+  const forecast = windowForecast(window, now);
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline gap-2">
-        <span className="font-medium text-foreground text-sm">{window.label}</span>
+        {props.label !== null ? (
+          <span className="font-medium text-foreground text-sm">{props.label}</span>
+        ) : null}
         <span className="text-foreground/80 text-xs tabular-nums">
           {gt`${{ remaining }}% left`}
         </span>
-        {resetAt !== undefined ? (
-          <span className="ms-auto text-muted-foreground text-xs tabular-nums">
-            {gt`Resets in ${{ duration: formatDuration(resetAt - now, m) }}`}
+        {resetsIn ? (
+          <span className="ms-auto text-muted-foreground text-xs tabular-nums first-letter:uppercase">
+            {resetsIn}
           </span>
         ) : null}
       </div>
@@ -56,15 +66,21 @@ function UsageWindowRow(props: { window: LimitPoolWindow; now: number }) {
           style={{ width: `${remaining}%`, backgroundColor: remainingTone(remaining) }}
         />
       </div>
-      {reserve !== null ? (
+      {forecast ? (
         <div className="flex items-baseline gap-2 text-xs tabular-nums">
-          <span className={cn(reserve >= 0 ? "text-muted-foreground" : "text-warning-foreground")}>
-            {reserve >= 0 ? gt`${{ reserve }}% in reserve` : gt`${{ over: -reserve }}% over pace`}
+          <span
+            className={cn(
+              forecast.reserve >= 0 ? "text-muted-foreground" : "text-warning-foreground",
+            )}
+          >
+            {forecast.reserve >= 0
+              ? gt`${{ reserve: forecast.reserve }}% in reserve`
+              : gt`${{ over: -forecast.reserve }}% over pace`}
           </span>
           <span className="ms-auto text-muted-foreground/70">
-            {runsOut === null
+            {forecast.runsOutIn === null
               ? gt`Lasts until reset`
-              : gt`Runs out in ${{ duration: formatDuration(runsOut, m) }}`}
+              : gt`Runs out in ${{ duration: formatDuration(forecast.runsOutIn, m) }}`}
           </span>
         </div>
       ) : null}
@@ -74,9 +90,11 @@ function UsageWindowRow(props: { window: LimitPoolWindow; now: number }) {
 
 function UsageRing(props: { pool: LimitPool; now: number; onOpen: () => void }) {
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const { pool, now } = props;
+  const headingId = useId();
   const windows = displayLimitWindows(pool);
   const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
   const plans = [...new Set(pool.accounts.flatMap((account) => account.plan ?? []))];
@@ -135,19 +153,37 @@ function UsageRing(props: { pool: LimitPool; now: number; onOpen: () => void }) 
           />
         </span>
       </PopoverTrigger>
-      <PopoverPopup side="top" align="start" sideOffset={8} width="md">
+      <PopoverPopup
+        side="top"
+        align="start"
+        sideOffset={8}
+        width="md"
+        // The dialog announces the provider it describes.
+        aria-labelledby={headingId}
+      >
         <div className="flex flex-col gap-3.5">
           <div className="flex items-baseline gap-3">
-            <span className="font-medium text-base text-foreground">{label}</span>
+            <h2 id={headingId} className="font-medium text-base text-foreground">
+              {label}
+            </h2>
             {plans.length > 0 ? (
               <span className="ms-auto truncate text-muted-foreground text-sm">
                 {plans.join(", ")}
               </span>
             ) : null}
           </div>
-          {windows.map((window) => (
-            <UsageWindowRow key={`${window.kind}:${window.id}`} window={window} now={now} />
-          ))}
+          {windows.map((window) => {
+            const details =
+              pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
+            return (
+              <UsageWindowRow
+                key={`${window.kind}:${window.id}`}
+                window={window}
+                label={details?.label === null ? null : (details?.label ?? window.label)}
+                now={now}
+              />
+            );
+          })}
           <button
             type="button"
             className="-ms-1 flex w-fit cursor-pointer items-center gap-1 rounded-sm px-1 text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"

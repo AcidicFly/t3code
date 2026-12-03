@@ -500,10 +500,12 @@ function LiveActivityRow({
   active?: boolean;
   shimmer?: boolean;
 }) {
+  const { threadRef } = use(TimelineRowCtx);
   const animated = active && !failed;
   const showShimmer = animated && shimmer;
   // A provider's own starting icon stays; everything else live shows an orb for what it is doing.
   const orb = animated && iconName && !iconNode ? activityOrbMode(iconName) : null;
+  const orbScope = threadRef ? `${threadRef.environmentId}:${threadRef.threadId}` : "draft";
   return (
     <div
       ref={animated ? observeVisibleAnimation : undefined}
@@ -518,6 +520,7 @@ function LiveActivityRow({
         announceFailure={failed}
         active={animated && !shimmer}
         orb={orb}
+        orbScope={orbScope}
       />
       {showShimmer ? (
         <ActivityShimmerOverlay>
@@ -545,6 +548,7 @@ function LiveActivityContent({
   active = false,
   highlighted = false,
   orb = null,
+  orbScope = "draft",
   orbSlot = false,
 }: {
   label: ReactNode;
@@ -557,6 +561,7 @@ function LiveActivityContent({
   highlighted?: boolean;
   /** Replaces the icon while the row is live. */
   orb?: ActivityOrbMode | null;
+  orbScope?: string;
   /** The shimmer's copy keeps the orb's space and leaves the orb unhighlighted. */
   orbSlot?: boolean;
 }) {
@@ -581,7 +586,7 @@ function LiveActivityContent({
             aria-label={announceFailure ? gt`Tool call failed` : undefined}
           >
             {orb ? (
-              <ActivityOrb mode={orb} />
+              <ActivityOrb key={orb} mode={orb} scope={orbScope} />
             ) : orbSlot ? null : iconNode ? (
               <span className={cn("flex", !highlighted && "opacity-70")}>{iconNode}</span>
             ) : (

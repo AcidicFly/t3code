@@ -270,7 +270,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   };
 
   return (
-    <SidebarMenu className="flex-row items-center">
+    <SidebarMenu className="flex-row flex-wrap items-center">
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
@@ -306,13 +306,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={gt`Usage`}
             onClick={handleUsageClick}
           />
-          <SidebarMenuItem className="ms-auto shrink-0 empty:hidden">
-            <SidebarUsageRings />
-          </SidebarMenuItem>
         </>
       )}
       <SidebarThreadUndoNotice />
       <SidebarUpdatePill />
+      {isOnUtilityPage ? null : (
+        // Last, so the rings sit at the row's end; a narrow sidebar wraps them onto their own line.
+        <SidebarMenuItem className="ms-auto shrink-0 empty:hidden">
+          <SidebarUsageRings />
+        </SidebarMenuItem>
+      )}
     </SidebarMenu>
   );
 });

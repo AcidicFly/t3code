@@ -188,6 +188,9 @@ function getMainWindowBackgroundColor(
     : getInitialWindowBackgroundColor(shouldUseDarkColors);
 }
 
+// Only main windows carry the material; splash and auth windows keep a solid background.
+const materialWindows = new WeakSet<Electron.BrowserWindow>();
+
 function getWindowMaterialOptions(
   platform: NodeJS.Platform,
 ): Pick<Electron.BrowserWindowConstructorOptions, "vibrancy" | "visualEffectState"> {
@@ -387,7 +390,11 @@ function syncWindowAppearance(
       return;
     }
 
-    window.setBackgroundColor(getMainWindowBackgroundColor(shouldUseDarkColors, platform));
+    window.setBackgroundColor(
+      materialWindows.has(window)
+        ? getMainWindowBackgroundColor(shouldUseDarkColors, platform)
+        : getInitialWindowBackgroundColor(shouldUseDarkColors),
+    );
     const { titleBarOverlay } = getWindowTitleBarOptions(shouldUseDarkColors, platform);
     if (hasTitleBarOverlay && typeof titleBarOverlay === "object") {
       window.setTitleBarOverlay(titleBarOverlay);
@@ -539,6 +546,7 @@ export const make = Effect.gen(function* () {
       return Option.none();
     }
 
+    if (environment.platform === "darwin") materialWindows.add(window);
     pendingMainReveals.set(window, Effect.void);
     yield* rendererHistory.register(window.webContents, { surface: "main" });
     if (environment.platform === "darwin") {

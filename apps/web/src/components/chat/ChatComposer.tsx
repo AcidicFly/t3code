@@ -2100,8 +2100,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
   });
   const { blocksSubmission: voiceInputActive, submitAfterDictation } = speechInput;
-  // A compact footer gives the dictation capsule the whole row beside the send button.
-  const dictationTakesFooter = isComposerFooterCompact && speechInput.state.phase !== "idle";
+  // A compact composer gives the dictation capsule the room the attach button and compaction
+  // toggle would take beside the send button.
+  const dictationCrowdsActions = isComposerFooterCompact && speechInput.state.phase !== "idle";
+  // Collapsed on a phone, the footer carries the send button and capsule while the resting row
+  // keeps the controls, so the footer's own copy of them steps aside.
+  const dictationTakesFooter = isComposerCollapsedMobile && speechInput.state.phase !== "idle";
   const submissionTarget = activePendingProgress ? "pending-user-input" : "provider-turn";
   const submissionBlocked = isComposerSubmissionBlocked({
     submissionTarget,
@@ -3921,7 +3925,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
       onInterrupt={handleInterruptPrimaryActionStable}
       compactBeforeSendTokens={props.resumeCompactionTokens}
-      hideCompactToggle={dictationTakesFooter}
+      hideCompactToggle={dictationCrowdsActions}
       keepFullHistory={props.keepFullHistory}
       onToggleKeepFullHistory={props.onToggleKeepFullHistory}
     >
@@ -4229,7 +4233,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 />
               </DeferredComposerCommandMenuLayer>
 
-              {composerAttachButton && !dictationTakesFooter && !isComposerCollapsedMobile ? (
+              {composerAttachButton && !dictationCrowdsActions && !isComposerCollapsedMobile ? (
                 <div className="flex h-8 shrink-0 items-center">{composerAttachButton}</div>
               ) : null}
               <div className="flex min-h-8 min-w-0 flex-1 flex-col justify-center px-1.5 py-1">
@@ -4373,6 +4377,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               </div>
               <div
                 data-chat-composer-primary-actions="true"
+                // The collapsed phone composer's send button grows into these on expand.
+                data-chat-composer-transition-actions="true"
+                data-chat-composer-primary-actions-compact={
+                  isComposerPrimaryActionsCompact ? "true" : "false"
+                }
                 className={cn(
                   "flex shrink-0 items-center gap-1.5",
                   showMobilePendingAnswerActions &&
@@ -4380,7 +4389,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-                {composerPrimaryActions}
+                {/* Collapsed, the footer holds them so a running dictation keeps Finish and Cancel. */}
+                {isComposerCollapsedMobile ? null : composerPrimaryActions}
               </div>
             </div>
 
@@ -4414,10 +4424,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               >
                 <div
                   data-chat-composer-actions="right"
-                  data-chat-composer-transition-actions="true"
-                  data-chat-composer-primary-actions-compact={
-                    isComposerPrimaryActionsCompact ? "true" : "false"
-                  }
                   className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2"
                 >
                   <div
@@ -4431,6 +4437,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   >
                     {composerControls}
                   </div>
+                  {isComposerCollapsedMobile ? (
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {composerPrimaryActions}
+                    </div>
+                  ) : null}
                 </div>
               </div>
             )}

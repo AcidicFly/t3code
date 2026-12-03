@@ -135,7 +135,7 @@ export const T3_CODE_LIGHT_THEME_COLORS: ThemeColors = {
   textMuted: "#686868",
   border: "#ececec",
   input: "#e2e2e2",
-  focus: "#a1a1a1",
+  focus: "#737373",
   accent: "#171717",
   accentForeground: "#ffffff",
   secondary: "#f7f7f7",
@@ -222,7 +222,8 @@ export const T3_CODE_DARK_THEME_COLORS: ThemeColors = {
   accentSurfaceForeground: "#f5f5f5",
   messageSurface: "#1c1c1c",
   messageForeground: "#f5f5f5",
-  messageAction: "#f5f5f5",
+  // A step brighter than the bubble text, so skills and links in it still stand apart.
+  messageAction: "#ffffff",
   messageActionForeground: "#171717",
   messageActionHover: "#e5e5e5",
   codeBackground: "#121212",

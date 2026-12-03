@@ -1,7 +1,5 @@
 import type { CSSProperties } from "react";
-import { useState } from "react";
 
-import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import type { WorkEntryIconName } from "./TimelineToolActivityIcon";
 
 /**
@@ -127,59 +125,136 @@ export function activityOrbMode(icon: WorkEntryIconName | undefined): ActivityOr
 }
 
 function formationVars(prefix: "to" | "from", formation: Formation) {
-  const vars: Record<string, string | number> = { [`--orb-${prefix}-spin`]: formation.spin };
+  const vars: Record<string, string> = {};
   formation.dots.forEach(([radius, angle, scale], index) => {
     vars[`--orb-${prefix}-d${index + 1}-r`] = `${radius}px`;
     vars[`--orb-${prefix}-d${index + 1}-a`] = `${angle}deg`;
-    vars[`--orb-${prefix}-d${index + 1}-s`] = scale;
+    vars[`--orb-${prefix}-d${index + 1}-s`] = String(scale);
   });
   return vars;
 }
 
-/**
- * A new orb starts from the one still showing, or shown this recently, so the next row's dots
- * glide on from where the last row's were; a fresh one grows in instead.
- */
-const HANDOFF_MS = 1500;
-let lastShown: { mode: ActivityOrbMode; at: number; live: boolean } | null = null;
+/** The spin's cycle and steps, and the glide between formations. Keep in step with index.css. */
+const SPIN_MS = 1600;
+const SPIN_STEPS = 32;
+const GLIDE_MS = 640;
 
 /**
- * The live row's icon while a model works. Its loops are stepped like the row's shimmer and
- * pause offscreen, under reduced motion, and in a hidden window.
+ * A new orb starts from the one still showing in the same timeline, or shown there this
+ * recently, so the next row's dots glide on from where the last row's were; a fresh one grows in.
  */
-export function ActivityOrb(props: { mode: ActivityOrbMode }) {
-  const [from] = useState(() =>
-    lastShown &&
-    (lastShown.live || performance.now() - lastShown.at < HANDOFF_MS) &&
-    lastShown.mode !== props.mode
-      ? lastShown.mode
-      : null,
-  );
+const HANDOFF_MS = 1500;
+
+type ShownOrb = {
+  mode: ActivityOrbMode;
+  /** `performance.now()` when it appeared, and when it went. */
+  shownAt: number;
+  endedAt: number | null;
+  /** How far into a spin cycle it started, in ms. */
+  phase: number;
+  /** The turn it settled from, in degrees. */
+  settleFrom: number;
+};
+const lastShown = new Map<string, ShownOrb>();
+
+function wrap(value: number, period: number) {
+  return ((value % period) + period) % period;
+}
+
+/** How far an orb's formation had turned at `at`, in degrees. Offscreen pauses are ignored. */
+function turnAt(orb: ShownOrb, at: number) {
+  const elapsed = Math.max(0, at - orb.shownAt);
+  // The glide eases out like cubic-bezier(0.22, 1, 0.36, 1), an ease-out quint.
+  const settling = orb.settleFrom * (1 - Math.min(1, elapsed / GLIDE_MS)) ** 5;
+  const spin = FORMATIONS[orb.mode].spin;
+  if (spin === 0) return settling;
+  const step = Math.floor((wrap(orb.phase + elapsed, SPIN_MS) / SPIN_MS) * SPIN_STEPS);
+  return settling + (step / SPIN_STEPS) * 360 * spin;
+}
+
+type Handoff = { from: ActivityOrbMode; phase: number; settleFrom: number };
+
+/**
+ * Where a new orb picks up. A spinning formation starts its cycle at the angle the last one had
+ * reached; a still one starts turned that far and settles upright as its dots glide.
+ */
+function handoff(scope: string, mode: ActivityOrbMode, now: number): Handoff | null {
+  const last = lastShown.get(scope);
+  if (!last || (last.endedAt !== null && now - last.endedAt > HANDOFF_MS)) return null;
+  const turn = turnAt(last, last.endedAt ?? now);
+  const spin = FORMATIONS[mode].spin;
+  if (spin === 0) {
+    const settleFrom = wrap(turn, 360);
+    return {
+      from: last.mode,
+      phase: 0,
+      settleFrom: settleFrom > 180 ? settleFrom - 360 : settleFrom,
+    };
+  }
+  // Mid-step, so the stepped spin lands on the angle rather than a step either side of it.
+  const step = Math.round(wrap(turn / (360 * spin), 1) * SPIN_STEPS) % SPIN_STEPS;
+  return { from: last.mode, phase: ((step + 0.5) / SPIN_STEPS) * SPIN_MS, settleFrom: 0 };
+}
+
+/**
+ * The live row's icon while a model works. The formation spins on the compositor and pauses
+ * when it holds still and wherever the row's `--visible-animation-state` pauses it; the dots'
+ * positions change only while gliding between formations. Give each mode its own key, so a
+ * change of mode hands off like the next row does.
+ */
+export function ActivityOrb(props: {
+  mode: ActivityOrbMode;
+  /** The timeline this orb belongs to; side-by-side chats keep their own handoffs. */
+  scope: string;
+}) {
+  const formation = FORMATIONS[props.mode];
   return (
     <span
       aria-hidden="true"
       className="activity-orb"
       data-orb-mode={props.mode}
-      data-orb-from={from ?? "none"}
-      style={
-        {
-          ...formationVars("to", FORMATIONS[props.mode]),
-          ...(from ? formationVars("from", FORMATIONS[from]) : {}),
-        } as CSSProperties
-      }
+      data-orb-still={formation.spin === 0 ? "true" : undefined}
+      style={{ "--orb-spin": formation.spin, ...formationVars("to", formation) } as CSSProperties}
       ref={(element) => {
-        const { mode } = props;
-        lastShown = { mode, at: performance.now(), live: true };
-        const stopObserving = observeVisibleAnimation(element);
+        if (!element) return;
+        const { mode, scope } = props;
+        const now = performance.now();
+        // Set before the orb's first style, so its starting style is the last orb's.
+        const start = handoff(scope, mode, now);
+        if (start) {
+          element.dataset.orbFrom = start.from;
+          for (const [name, value] of Object.entries(
+            formationVars("from", FORMATIONS[start.from]),
+          )) {
+            element.style.setProperty(name, value);
+          }
+          element.style.setProperty("--orb-settle-from", `${start.settleFrom}deg`);
+          element.style.setProperty("--orb-phase", `${-start.phase}ms`);
+        }
+        const shown: ShownOrb = {
+          mode,
+          shownAt: now,
+          endedAt: null,
+          phase: start?.phase ?? 0,
+          settleFrom: start?.settleFrom ?? 0,
+        };
+        lastShown.set(scope, shown);
         return () => {
-          stopObserving?.();
-          if (lastShown?.mode === mode) lastShown = { mode, at: performance.now(), live: false };
+          shown.endedAt = performance.now();
+          // Past the handoff window an entry says nothing, so it goes.
+          for (const [key, entry] of lastShown) {
+            if (entry.endedAt !== null && shown.endedAt - entry.endedAt > HANDOFF_MS) {
+              lastShown.delete(key);
+            }
+          }
         };
       }}
     >
-      <span className="activity-orb-dot" />
-      <span className="activity-orb-dot" />
-      <span className="activity-orb-dot" />
+      <span className="activity-orb-spin">
+        <span className="activity-orb-dot" />
+        <span className="activity-orb-dot" />
+        <span className="activity-orb-dot" />
+      </span>
     </span>
   );
 }

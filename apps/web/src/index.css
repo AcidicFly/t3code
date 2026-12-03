@@ -1197,7 +1197,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --destructive: var(--error);
   --border: color-mix(in oklab, var(--color-black) 7%, transparent);
   --input: color-mix(in oklab, var(--color-black) 11%, transparent);
-  --ring: var(--color-neutral-400);
+  /* Neutral-500 keeps focus rings above 3:1 on the light canvas. */
+  --ring: var(--color-neutral-500);
   --destructive-foreground: var(--error-foreground);
   --info: var(--color-blue-500);
   --info-foreground: var(--color-blue-700);
@@ -1212,15 +1213,15 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
   --update: var(--color-blue-500);
   --update-foreground: var(--color-blue-600);
-  /* Keep every sidebar primitive on the same light surface hierarchy, including
-     portaled mobile sheets and settings navigation outside the app sidebar. */
-  --sidebar: var(--color-zinc-50);
+  /* Portaled mobile sheets and settings navigation sit outside the app sidebar, so they
+     take the same light hierarchy as [data-app-sidebar] below. */
+  --sidebar: #f7f7f7;
   --sidebar-foreground: var(--foreground);
   --sidebar-muted-foreground: var(--muted-foreground);
-  --sidebar-control-surface: var(--color-zinc-100);
-  --sidebar-row-hover: var(--color-zinc-25);
-  --sidebar-row-active: var(--color-white);
-  --sidebar-row-selected: var(--color-white);
+  --sidebar-control-surface: rgb(0 0 0 / 4%);
+  --sidebar-row-hover: rgb(0 0 0 / 3%);
+  --sidebar-row-active: rgb(0 0 0 / 6%);
+  --sidebar-row-selected: rgb(0 0 0 / 5%);
   --sidebar-border: var(--border);
   --sidebar-stage-fade: var(--sidebar);
   --code-background: color-mix(in srgb, var(--card) 90%, var(--background));
@@ -1232,11 +1233,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
   @variant dark {
     color-scheme: dark;
-    /* The canvas is true black, matching the sidebar. Raised surfaces keep the tone they had
-       over neutral-950, so cards, popovers, and the composer still lift. Borders and hover
-       states provide separation without milky gray fills. */
-    /* Synara's near-black canvas: one step off pure black so glass and raised
-       surfaces read as layers. */
+    /* Synara's near-black canvas, one step off pure black, matching the sidebar. Raised
+       surfaces mix a little white into it, so glass, cards, and the composer read as layers;
+       borders and hover states separate the rest without milky gray fills. */
     --background: #0e0e0e;
     --surface-raised: color-mix(in srgb, var(--background) 97%, var(--color-white));
     --foreground: var(--color-neutral-100);
@@ -1280,8 +1279,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 /* Keep both sidebar implementations (default and legacy) on the same quiet
-   zinc hierarchy: zinc-50 navigation, zinc-25 hover, and white selected/raised
-   surfaces. */
+   hierarchy: a near-white panel with translucent black hover and selected rows. */
 [data-app-sidebar] {
   --background: #fcfcfc;
   --foreground: var(--color-neutral-800);
@@ -2769,45 +2767,35 @@ code {
    so the shell surfaces paint tints instead of solid fills and the wallpaper
    blurs through. Raised surfaces keep their own fills.
    --------------------------------------------------------------------------- */
-:root[data-window-translucency="window"] {
-  --window-glass-tint: rgb(252 252 252 / 70%);
-  --window-glass-sidebar-tint: rgb(246 246 246 / 48%);
+/* Only the stock theme turns to glass: a chosen theme keeps its own canvas, header, and
+   background image. The tints come from the stock tokens, so light and dark follow them. */
+:root[data-window-translucency="window"]:not([data-theme-id]) {
+  &,
+  & body {
+    background: transparent !important;
+  }
 
-  @variant dark {
-    --window-glass-tint: rgb(14 14 14 / 72%);
-    --window-glass-sidebar-tint: rgb(8 8 8 / 46%);
+  & [data-app-sidebar] [data-slot="sidebar-inner"] {
+    background-color: color-mix(in srgb, var(--sidebar) 48%, transparent);
+  }
+
+  & [data-slot="sidebar-inset"] {
+    background-color: color-mix(in srgb, var(--background) 70%, transparent);
+  }
+
+  /* The chat's page fills sit directly on the inset tint; painting them would hide the glass. */
+  &
+    [data-slot="sidebar-inset"]
+    :is([data-chat-workspace], [data-chat-header], [data-workspace-area="conversation"]) {
+    background-color: transparent;
   }
 }
 
-:root[data-window-translucency="window"],
-:root[data-window-translucency="window"] body {
-  background: transparent !important;
-}
-
-:root[data-window-translucency="window"] [data-app-sidebar] [data-slot="sidebar-inner"] {
-  background-color: var(--window-glass-sidebar-tint);
-}
-
-:root[data-window-translucency="window"] [data-slot="sidebar-inset"] {
-  background-color: var(--window-glass-tint);
-}
-
-/* The chat's page fills sit directly on the inset tint; painting them would hide the glass. */
-:root[data-window-translucency="window"]
-  [data-slot="sidebar-inset"]
-  :is([data-chat-workspace], [data-chat-header], [data-workspace-area="conversation"]) {
-  background-color: transparent;
-}
-
 /* Activity orbs: the live row's icon while a model thinks or runs a tool. Three dots take a
-   formation per activity through these registered values, so a change of activity, or the next
-   row (which starts from the last orb's values), glides them into place. The turn and the pulse
-   are stepped like the row's shimmer and pause offscreen through --visible-animation-state. */
-@property --orb-spin {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 0;
-}
+   formation per activity through these registered values, and a new orb starts from the last
+   one's values, so the next activity glides them into place. The spin and the pulse are stepped
+   compositor animations that pause offscreen through --visible-animation-state; the dots'
+   custom properties change only during a glide. */
 @property --orb-d1-r {
   syntax: "<length>";
   inherits: true;
@@ -2853,14 +2841,8 @@ code {
   inherits: true;
   initial-value: 0;
 }
-@property --orb-turn {
-  syntax: "<angle>";
-  inherits: true;
-  initial-value: 0deg;
-}
 
 .activity-orb {
-  --orb-spin: var(--orb-to-spin);
   --orb-d1-r: var(--orb-to-d1-r);
   --orb-d1-a: var(--orb-to-d1-a);
   --orb-d1-s: var(--orb-to-d1-s);
@@ -2876,16 +2858,27 @@ code {
   width: 1rem;
   height: 1rem;
   color: color-mix(in oklab, var(--foreground) 80%, transparent);
+  rotate: 0deg;
+  /* ActivityOrb.tsx models this glide and the spin below to hand off between orbs. */
   transition-property:
-    --orb-spin, --orb-d1-r, --orb-d1-a, --orb-d1-s, --orb-d2-r, --orb-d2-a, --orb-d2-s, --orb-d3-r,
-    --orb-d3-a, --orb-d3-s, scale, opacity;
+    --orb-d1-r, --orb-d1-a, --orb-d1-s, --orb-d2-r, --orb-d2-a, --orb-d2-s, --orb-d3-r, --orb-d3-a,
+    --orb-d3-s, rotate, scale, opacity;
   transition-duration: 640ms;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  animation: activity-orb-turn 1.6s steps(32) infinite;
-  animation-play-state: var(--visible-animation-state, paused);
 
-  & > .activity-orb-dot {
-    --dot-turn: calc(var(--dot-a) + var(--orb-turn) * var(--orb-spin));
+  & > .activity-orb-spin {
+    position: absolute;
+    inset: 0;
+    /* A handed-off orb starts partway through its cycle, at the angle the last one reached. */
+    animation: activity-orb-spin 1.6s steps(32) var(--orb-phase, 0ms) infinite;
+    animation-play-state: var(--visible-animation-state, paused);
+  }
+
+  &[data-orb-still] > .activity-orb-spin {
+    animation-play-state: paused;
+  }
+
+  & .activity-orb-dot {
     position: absolute;
     top: calc(50% - 1.5px);
     left: calc(50% - 1.5px);
@@ -2894,27 +2887,28 @@ code {
     border-radius: 9999px;
     background: currentColor;
     box-shadow: 0 0 4px color-mix(in oklab, currentColor 55%, transparent);
-    translate: calc(cos(var(--dot-turn)) * var(--dot-r)) calc(sin(var(--dot-turn)) * var(--dot-r));
+    translate: calc(cos(var(--dot-a)) * var(--dot-r)) calc(sin(var(--dot-a)) * var(--dot-r));
     scale: var(--dot-s);
-    animation: activity-orb-pulse 1.2s steps(24) infinite;
+    opacity: 0.4;
+    animation: activity-orb-pulse 1.2s infinite;
     animation-play-state: var(--visible-animation-state, paused);
   }
 
-  & > .activity-orb-dot:nth-child(1) {
+  & .activity-orb-dot:nth-child(1) {
     --dot-r: var(--orb-d1-r);
     --dot-a: var(--orb-d1-a);
     --dot-s: var(--orb-d1-s);
     animation-delay: 0s;
   }
 
-  & > .activity-orb-dot:nth-child(2) {
+  & .activity-orb-dot:nth-child(2) {
     --dot-r: var(--orb-d2-r);
     --dot-a: var(--orb-d2-a);
     --dot-s: var(--orb-d2-s);
     animation-delay: 0.2s;
   }
 
-  & > .activity-orb-dot:nth-child(3) {
+  & .activity-orb-dot:nth-child(3) {
     --dot-r: var(--orb-d3-r);
     --dot-a: var(--orb-d3-a);
     --dot-s: var(--orb-d3-s);
@@ -2928,10 +2922,11 @@ code {
     opacity: 0;
   }
 
-  .activity-orb:not([data-orb-from="none"]) {
+  /* Set by ActivityOrb before the orb's first style when the last orb hands off to it. */
+  .activity-orb[data-orb-from] {
     scale: 1;
     opacity: 1;
-    --orb-spin: var(--orb-from-spin);
+    rotate: var(--orb-settle-from, 0deg);
     --orb-d1-r: var(--orb-from-d1-r);
     --orb-d1-a: var(--orb-from-d1-a);
     --orb-d1-s: var(--orb-from-d1-s);
@@ -2944,26 +2939,38 @@ code {
   }
 }
 
-@keyframes activity-orb-turn {
+/* --orb-spin is a whole number set once per orb, so the keyframes never change mid-cycle. */
+@keyframes activity-orb-spin {
   to {
-    --orb-turn: 360deg;
+    rotate: calc(360deg * var(--orb-spin, 0));
   }
 }
 
+/* Duty-cycled like status-pulse: each dot holds dim, then steps up and back down. */
 @keyframes activity-orb-pulse {
-  0%,
+  0% {
+    opacity: 0.4;
+    animation-timing-function: steps(3);
+  }
+  20% {
+    opacity: 1;
+    animation-timing-function: steps(3);
+  }
+  40%,
   100% {
     opacity: 0.4;
-  }
-  40% {
-    opacity: 1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .activity-orb,
-  .activity-orb > .activity-orb-dot {
+  .activity-orb > .activity-orb-spin,
+  .activity-orb .activity-orb-dot {
     transition: none;
     animation: none;
+  }
+
+  .activity-orb .activity-orb-dot {
+    opacity: 0.8;
   }
 }

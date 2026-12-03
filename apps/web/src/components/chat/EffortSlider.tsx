@@ -29,6 +29,8 @@ export function EffortSlider(props: {
   label: string;
   stops: ReadonlyArray<EffortSliderStop>;
   value: string | null;
+  /** Names a value the levels do not include, such as an Ultrathink prompt's. */
+  valueLabel?: string | undefined;
   /** The provider's brand color; monochrome logos get a neutral fill. */
   accent: string | null;
   disabled?: boolean | undefined;
@@ -36,15 +38,23 @@ export function EffortSlider(props: {
 }) {
   const gt = useGT();
   const trackRef = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<number | null>(null);
-  const [preview, setPreview] = useState<number | null>(null);
+  const [dragAt, setDrag] = useState<number | null>(null);
+  // The pointer that started a drag; other fingers neither move nor commit it.
+  const dragPointer = useRef<number | null>(null);
+  // A release picks the level, so the click that may follow it on a dot must not pick again.
+  const releasePicked = useRef(false);
+  const [previewAt, setPreview] = useState<number | null>(null);
   const { stops } = props;
   const count = stops.length;
+  // Another model can offer fewer levels while the pointer still rests on the track.
+  const preview = previewAt !== null && previewAt < count ? previewAt : null;
+  const drag = dragAt !== null && dragAt < count ? dragAt : null;
   const selected = stops.findIndex((stop) => stop.id === props.value);
   const resting = drag ?? (selected === -1 ? null : selected);
   const shown = preview ?? resting;
   const shownStop = shown === null ? null : stops[shown];
   const defaultStop = stops.find((stop) => stop.isDefault) ?? null;
+  const defaultWord = gt({ context: "marks the default option" })`Default`;
 
   const indexAt = (clientX: number) => {
     const track = trackRef.current;
@@ -64,23 +74,37 @@ export function EffortSlider(props: {
     if (stop && stop.id !== props.value) props.onPick(stop.id);
   };
 
+  const endDrag = () => {
+    dragPointer.current = null;
+    setDrag(null);
+  };
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (props.disabled || event.button !== 0) return;
+    if (props.disabled || event.button !== 0 || dragPointer.current !== null) return;
+    releasePicked.current = false;
+    dragPointer.current = event.pointerId;
     event.currentTarget.setPointerCapture(event.pointerId);
     setDrag(indexAt(event.clientX));
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (props.disabled) return;
+    const dragging = dragPointer.current !== null;
+    if (dragging && event.pointerId !== dragPointer.current) return;
     const index = indexAt(event.clientX);
-    if (drag !== null) setDrag(index);
+    if (dragging) setDrag(index);
     setPreview(index);
   };
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
-    if (drag === null) return;
+    if (event.pointerId !== dragPointer.current) return;
     const index = indexAt(event.clientX);
-    setDrag(null);
+    endDrag();
+    releasePicked.current = true;
     commit(index);
     focusStop(index);
+  };
+  const resetToDefault = (stop: EffortSliderStop) => {
+    props.onPick(stop.id);
+    // The reset button leaves with the change, so focus lands on the level it chose.
+    focusStop(stops.indexOf(stop));
   };
 
   return (
@@ -109,16 +133,19 @@ export function EffortSlider(props: {
                 : "text-foreground",
           )}
         >
-          {shownStop?.label ?? props.label}
+          {shownStop?.label ?? props.valueLabel ?? props.label}
         </span>
         {defaultStop && props.value !== defaultStop.id && !props.disabled ? (
           <SharedTooltipTrigger
             render={
               <button
                 type="button"
+                // Not a tab stop: the column's one stop is the chosen level. Up reaches it.
+                tabIndex={-1}
+                data-effort-row
                 aria-label={gt`Reset to default`}
                 className="col-start-3 flex size-5 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                onClick={() => props.onPick(defaultStop.id)}
+                onClick={() => resetToDefault(defaultStop)}
               />
             }
             label={gt`Reset to default`}
@@ -139,8 +166,21 @@ export function EffortSlider(props: {
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={() => setDrag(null)}
+        onPointerCancel={(event) => {
+          if (event.pointerId === dragPointer.current) endDrag();
+        }}
+        onLostPointerCapture={(event) => {
+          if (event.pointerId === dragPointer.current) endDrag();
+        }}
         onPointerLeave={() => setPreview(null)}
+        onKeyDown={() => {
+          releasePicked.current = false;
+        }}
+        onClickCapture={(event) => {
+          if (!releasePicked.current) return;
+          releasePicked.current = false;
+          event.stopPropagation();
+        }}
       >
         <div className="absolute inset-x-0 top-1/2 h-[calc(var(--effort-knob)-0.25rem)] -translate-y-1/2 overflow-hidden rounded-full bg-foreground/[0.08] inset-ring inset-ring-foreground/[0.06]">
           {/* A full-width pill slid left, so the fill moves on the compositor and keeps its round end. */}
@@ -165,7 +205,11 @@ export function EffortSlider(props: {
               role="radio"
               aria-checked={isSelected}
               aria-label={stop.label}
-              aria-description={stop.description}
+              aria-description={
+                stop.isDefault
+                  ? [defaultWord, stop.description].filter(Boolean).join(". ")
+                  : stop.description
+              }
               disabled={props.disabled}
               data-effort-row
               data-effort-level={stop.label}
@@ -203,8 +247,10 @@ export function EffortSlider(props: {
         ) : null}
       </div>
       <p className="line-clamp-3 min-h-8 px-0.5 text-muted-foreground text-xs leading-4">
-        {shownStop?.description ??
-          (shownStop?.isDefault ? gt({ context: "marks the default option" })`Default` : null)}
+        {shownStop?.isDefault ? (
+          <span className="me-1.5 font-medium text-foreground/80">{defaultWord}</span>
+        ) : null}
+        {shownStop?.description}
       </p>
     </div>
   );

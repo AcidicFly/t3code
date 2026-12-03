@@ -266,7 +266,7 @@ function stepSlider(event: KeyboardEvent<HTMLElement>) {
   const slider = (event.target as HTMLElement).closest("[data-effort-slider]");
   if (!slider) return false;
   const stops = Array.from(
-    slider.querySelectorAll<HTMLButtonElement>("[data-effort-row]:not(:disabled)"),
+    slider.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)'),
   );
   const index = stops.findIndex((stop) => stop === document.activeElement);
   if (index === -1) return false;
@@ -399,6 +399,8 @@ function EffortRows(props: {
     );
   }
   const value = traits.selectValue(control.descriptor);
+  // The product name, as the trigger shows it.
+  const ultrathinkLabel = value === "ultrathink" ? "Ultrathink" : undefined;
   return (
     <div className="flex flex-col">
       {props.locked ? (
@@ -411,6 +413,7 @@ function EffortRows(props: {
         stops={selectableProviderOptionChoices(control.descriptor)}
         // An "Ultrathink:" prefix selects a level the slider does not offer; the knob then hides.
         value={value ?? null}
+        valueLabel={ultrathinkLabel}
         accent={props.accent}
         disabled={props.locked}
         onPick={(id) => traits.changeSelect(control.descriptor, id)}

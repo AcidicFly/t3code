@@ -1377,6 +1377,32 @@ describe("DesktopWindow", () => {
     }),
   );
 
+  it.effect("keeps only main windows transparent for the macOS material", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const splash = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: main.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        platform: "darwin",
+        appearanceWindows: [
+          { window: main.window, titleBarOverlay: false },
+          { window: splash.window, titleBarOverlay: false },
+        ],
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.ensureMain;
+        yield* desktopWindow.syncAppearance;
+      }).pipe(Effect.provide(layer));
+
+      assert.deepEqual(vi.mocked(main.window.setBackgroundColor).mock.calls, [["#00000000"]]);
+      assert.deepEqual(vi.mocked(splash.window.setBackgroundColor).mock.calls, [["#fcfcfc"]]);
+    }),
+  );
+
   it.effect.each([
     { window: "normal", write: "flush" },
     { window: "normal", write: "debounce" },
