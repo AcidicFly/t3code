@@ -270,7 +270,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   };
 
   return (
-    <SidebarMenu className="flex-row flex-wrap items-center">
+    // One row on every page, so the footer keeps its height when a utility page swaps in Back.
+    <SidebarMenu className="flex-row items-center">
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
@@ -301,21 +302,25 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleIssuesClick}
             />
           ) : null}
-          <SidebarUtilityItem
-            icon={<ChartNoAxesColumnIcon />}
-            label={gt`Usage`}
-            onClick={handleUsageClick}
-          />
+          {/* Takes the free space, so the rings and the update button below sit at the end. Its
+              margins take back the gaps either side, so three rings fit at the default width. */}
+          <li aria-hidden="true" className="-mx-1 flex-1" />
         </>
       )}
       <SidebarThreadUndoNotice />
+      {/* The rings open usage themselves; the plain link shows only when none report limits. */}
+      <SidebarUsageRings
+        fallback={
+          isOnUtilityPage ? null : (
+            <SidebarUtilityItem
+              icon={<ChartNoAxesColumnIcon />}
+              label={gt`Usage`}
+              onClick={handleUsageClick}
+            />
+          )
+        }
+      />
       <SidebarUpdatePill />
-      {isOnUtilityPage ? null : (
-        // Last, so the rings sit at the row's end; a narrow sidebar wraps them onto their own line.
-        <SidebarMenuItem className="ms-auto shrink-0 empty:hidden">
-          <SidebarUsageRings />
-        </SidebarMenuItem>
-      )}
     </SidebarMenu>
   );
 });

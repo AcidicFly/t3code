@@ -71,6 +71,7 @@ import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model"
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import {
   memo,
+  type ReactNode,
   use,
   useEffect,
   useEffectEvent,
@@ -411,6 +412,8 @@ export interface ChatComposerHandle {
 }
 
 export interface ChatComposerProps {
+  /** Leads the controls row, such as the run context on wide screens. */
+  footerLeading?: ReactNode;
   composerDraftTarget: ScopedThreadRef | DraftId;
   environmentId: EnvironmentId;
   canOperateThread: boolean;
@@ -4422,6 +4425,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
+                {props.footerLeading ? (
+                  // Up to half the row, so the model controls keep room to measure and settle.
+                  <div
+                    data-chat-composer-footer-leading="true"
+                    className={cn(
+                      "flex min-w-0 max-w-1/2 shrink items-center",
+                      dictationTakesFooter && "hidden",
+                    )}
+                  >
+                    {props.footerLeading}
+                  </div>
+                ) : null}
                 <div
                   data-chat-composer-actions="right"
                   className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2"

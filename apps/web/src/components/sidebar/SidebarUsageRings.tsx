@@ -15,7 +15,7 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
-import { memo, useId, useState } from "react";
+import { memo, type ReactNode, useId, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { environmentPresentations } from "../../state/presentation";
@@ -24,7 +24,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
-import { SidebarMenuButton, useSidebarMobile } from "../ui/sidebar";
+import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/sidebar";
 import { remainingTone, windowForecast } from "./sidebarUsageRings.logic";
 
 const RING_SIZE = 28;
@@ -200,9 +200,10 @@ function UsageRing(props: { pool: LimitPool; now: number; onOpen: () => void }) 
 
 /**
  * One ring per provider that reports subscription limits, filled to what is left of its
- * shortest window. Hovering one shows every window, as the Usage page's limits do.
+ * shortest window. Hovering one shows every window, as the Usage page's limits do. With no
+ * limits to show, `fallback` stands in, such as a plain link to the Usage page.
  */
-export const SidebarUsageRings = memo(function SidebarUsageRings() {
+export const SidebarUsageRings = memo(function SidebarUsageRings(props: { fallback?: ReactNode }) {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
@@ -212,7 +213,7 @@ export const SidebarUsageRings = memo(function SidebarUsageRings() {
   const pools = collectLimitPools(collectLimitAccounts(presentations), now).filter(
     (pool) => displayLimitWindows(pool).length > 0,
   );
-  if (pools.length === 0) return null;
+  if (pools.length === 0) return props.fallback ?? null;
   const onOpen = () => {
     setNow(Date.now());
     for (const [environmentId, presentation] of presentations) {
@@ -227,10 +228,10 @@ export const SidebarUsageRings = memo(function SidebarUsageRings() {
     }
   };
   return (
-    <div data-sidebar-usage-rings className="ms-auto flex items-center gap-0.5">
+    <SidebarMenuItem data-sidebar-usage-rings className="flex shrink-0 items-center">
       {pools.map((pool) => (
         <UsageRing key={pool.driver} pool={pool} now={now} onOpen={onOpen} />
       ))}
-    </div>
+    </SidebarMenuItem>
   );
 });
