@@ -28,7 +28,9 @@ import {
 } from "lucide-react";
 import { Fragment } from "react";
 import { m, type MessageResolver } from "~/i18n/messages";
+import { tickRollingText } from "~/lib/tickRollingText";
 import { tickTextContent } from "~/lib/tickTextContent";
+import { activityOrbScope, type ActivityOrbMode } from "./ActivityOrb";
 import { BackgroundWorkDetails } from "./BackgroundWorkDetails";
 import { Button, InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -242,9 +244,20 @@ export function backgroundWorkNowItem(
     .toSorted((left, right) => right.updatedAtMs - left.updatedAtMs)[0];
   const isCommand = (row: (typeof rows)[number]) => row.task.kind !== "subagent";
   const startedAtMs = only?.startedAtMs ?? null;
+  // Subagents orbit like the work log's delegation row; other work the agent waits on swells in
+  // turn; a command left running, such as a dev server, keeps the work log's wave.
+  const orb: ActivityOrbMode = rows.every((row) => !isCommand(row))
+    ? "agent"
+    : presentation.waiting
+      ? "wait"
+      : "run";
   return {
     id: `background-work:${input.threadId}`,
     icon: rows.every(isCommand) ? <TerminalIcon /> : <CircleDashedIcon />,
+    activity: {
+      mode: orb,
+      scope: activityOrbScope({ environmentId: input.environmentId, threadId: input.threadId }),
+    },
     title:
       only && typeof only.label !== "string" && only.task.label !== only.task.kind ? (
         <>
@@ -279,7 +292,7 @@ export function backgroundWorkNowItem(
       <>
         {startedAtMs === null ? null : (
           <span
-            ref={tickTextContent(
+            ref={tickRollingText(
               (nowMs) => formatDuration(Math.max(1_000, nowMs - startedAtMs), m),
               true,
             )}

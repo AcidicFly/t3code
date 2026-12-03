@@ -2903,3 +2903,173 @@ code {
     animation: none;
   }
 }
+
+/* ---------------------------------------------------------------------------------------------
+   Synara: live lineage rows (ThreadRelationshipIcon, ThreadLineageRowTitle).
+   A running agent's icon wears a comet that circles it in the provider's accent, falling back to
+   the running blue, and its title's shimmer copy is drawn from an attribute so the title isn't in
+   the DOM twice. The comet turns on the compositor and pauses offscreen through
+   --visible-animation-state; with reduced motion it holds still as a static arc.
+   --------------------------------------------------------------------------------------------- */
+.lineage-live-ring {
+  --lineage-live-color: var(--lineage-live-accent, var(--info));
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: conic-gradient(
+    color-mix(in oklab, var(--lineage-live-color) 16%, transparent) 0turn 0.3turn,
+    var(--lineage-live-color) 1turn
+  );
+  -webkit-mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 2px),
+    #000 calc(100% - 1.5px)
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  animation: lineage-live-ring 1.4s cubic-bezier(0.45, 0.1, 0.55, 0.9) infinite;
+  animation-play-state: var(--visible-animation-state, paused);
+  will-change: var(--visible-animation-will-change, auto);
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    will-change: auto;
+  }
+}
+
+@keyframes lineage-live-ring {
+  to {
+    rotate: 1turn;
+  }
+}
+
+.lineage-shimmer-text > [data-shimmer-text]::before {
+  content: attr(data-shimmer-text);
+}
+
+/* ---------------------------------------------------------------------------
+   Effort slider (components/chat/EffortSlider.tsx). --effort-accent is a
+   registered color so a provider switch crossfades it in one transition, and
+   everything mixed from it (fill gradient, dot ink, label, knob glow) follows.
+   Dots the fill sweeps pop; the two identical keyframes let a dot restart its
+   pop on the next move without remounting.
+   --------------------------------------------------------------------------- */
+@property --effort-accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+[data-effort-slider] {
+  transition: --effort-accent 320ms ease-out;
+}
+
+[data-effort-pop="a"] {
+  animation: effort-dot-pop-a 480ms var(--effort-pop-delay, 0ms) backwards;
+}
+
+[data-effort-pop="b"] {
+  animation: effort-dot-pop-b 480ms var(--effort-pop-delay, 0ms) backwards;
+}
+
+@keyframes effort-dot-pop-a {
+  0% {
+    scale: 1;
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  30% {
+    scale: 2;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.4, 1);
+  }
+  65% {
+    scale: 0.85;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+@keyframes effort-dot-pop-b {
+  0% {
+    scale: 1;
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  30% {
+    scale: 2;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.4, 1);
+  }
+  65% {
+    scale: 0.85;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-effort-pop] {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Synara: background work line (ThreadNow's live line, tickRollingText).
+   While an agent waits on background work, a soft glow breathes behind the line's activity orb,
+   and each digit of its elapsed time rolls up into place as it ticks. Both run on the
+   compositor, pause offscreen through --visible-animation-state, and hold still with reduced
+   motion.
+   --------------------------------------------------------------------------------------------- */
+.thread-now-glow {
+  --thread-now-glow-color: color-mix(in oklab, var(--foreground) 10%, transparent);
+  position: relative;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -6px;
+    border-radius: 9999px;
+    pointer-events: none;
+    background: radial-gradient(closest-side, var(--thread-now-glow-color), transparent);
+    opacity: 0.35;
+    scale: 0.7;
+    animation: thread-now-breathe 2.4s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+    animation-play-state: var(--visible-animation-state, paused);
+    will-change: var(--visible-animation-will-change, auto);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &::before {
+      animation: none;
+      will-change: auto;
+    }
+  }
+}
+
+.dark .thread-now-glow {
+  --thread-now-glow-color: color-mix(in oklab, var(--foreground) 18%, transparent);
+}
+
+@keyframes thread-now-breathe {
+  to {
+    opacity: 1;
+    scale: 1.05;
+  }
+}
+
+/* Outside a watched line the roll still plays: it is one short move, and digits must not hide. */
+.tick-roll > [data-roll] {
+  display: inline-block;
+  animation: tick-roll 360ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+  animation-play-state: var(--visible-animation-state, running);
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes tick-roll {
+  from {
+    opacity: 0;
+    translate: 0 0.5em;
+  }
+}

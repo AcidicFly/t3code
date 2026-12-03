@@ -1,14 +1,22 @@
+import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { ProviderDriverKind, ServerProvider } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { BotIcon, type LucideIcon } from "lucide-react";
+import type { CSSProperties } from "react";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
+import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import {
   hasInstanceBadge,
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
-import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { ProviderInstanceIcon, providerLogoColor } from "./ProviderInstanceIcon";
+
+/** A lineage row whose agent is at work right now, and so gets the live treatment. */
+export function isLiveLineageStatus(status: string | null | undefined): boolean {
+  return status === "running" || status === "in_progress";
+}
 
 export function threadRelationshipStatusLabel(
   status: string | null,
@@ -73,8 +81,26 @@ export function ThreadRelationshipIcon({
     ? providerEntries.find((candidate) => candidate.instanceId === provider?.instanceId)
     : undefined;
   const showInstanceBadge = entry !== undefined && shouldShowInstanceBadge(entry, providerEntries);
+  const live = isLiveLineageStatus(status);
+  // The ring turns in the instance's own accent, else the logo's colour; logos that swap between
+  // black and white per theme fall back to the running blue in CSS.
+  const liveAccent =
+    normalizeProviderAccentColor(entry?.accentColor) ?? (driver ? providerLogoColor(driver) : null);
   return (
-    <span className="relative inline-flex size-4 shrink-0 items-center justify-center">
+    <span
+      ref={live ? observeVisibleAnimation : undefined}
+      className="relative inline-flex size-4 shrink-0 items-center justify-center"
+    >
+      {live ? (
+        // Before the icon, so an instance badge paints over the ring.
+        <span
+          aria-hidden="true"
+          className="lineage-live-ring"
+          style={
+            liveAccent ? ({ "--lineage-live-accent": liveAccent } as CSSProperties) : undefined
+          }
+        />
+      ) : null}
       {driver ? (
         <ProviderInstanceIcon
           driverKind={driver}
@@ -90,23 +116,23 @@ export function ThreadRelationshipIcon({
       ) : (
         <FallbackIcon className={iconClassName} />
       )}
-      <span
-        className={cn(
-          "absolute -right-1 size-2 rounded-full border-2 border-card",
-          anyInstanceBadge ? "-top-1" : "-bottom-1",
-          status === "running" ||
-            status === "in_progress" ||
-            status === "pending" ||
-            status === "waiting"
-            ? "bg-info"
-            : status === "failed" || status === "error"
-              ? "bg-destructive"
-              : status === "completed"
-                ? "bg-success"
-                : "bg-muted-foreground/45",
-        )}
-        aria-hidden="true"
-      />
+      {/* The ring says a running agent is at work, so only calm rows keep the status dot. */}
+      {live ? null : (
+        <span
+          className={cn(
+            "absolute -right-1 size-2 rounded-full border-2 border-card",
+            anyInstanceBadge ? "-top-1" : "-bottom-1",
+            status === "pending" || status === "waiting"
+              ? "bg-info"
+              : status === "failed" || status === "error"
+                ? "bg-destructive"
+                : status === "completed"
+                  ? "bg-success"
+                  : "bg-muted-foreground/45",
+          )}
+          aria-hidden="true"
+        />
+      )}
     </span>
   );
 }

@@ -3,7 +3,10 @@ import type { ReactNode } from "react";
 
 import { threadSyncLabel, type ThreadSyncPhase } from "../../threadSync";
 import { cn } from "~/lib/utils";
+import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useMessages } from "gt-react";
+import { ActivityOrb, type ActivityOrbMode } from "./ActivityOrb";
+import { ActivityShimmerOverlay } from "./TimelineRowParts";
 
 /** A line of thread state for the end of the timeline. */
 export interface ThreadNowItem {
@@ -12,6 +15,16 @@ export interface ThreadNowItem {
   readonly title: ReactNode;
   readonly description?: ReactNode;
   readonly actions?: ReactNode;
+  /**
+   * Work carrying on without you. Like the timeline's live rows, an orb dances in the icon's
+   * place and a shimmer sweeps the text, and a soft glow breathes behind the orb. The shimmer
+   * draws a copy of the title and description, so a live line keeps controls out of them.
+   */
+  readonly activity?: {
+    readonly mode: ActivityOrbMode;
+    /** The orb's timeline, from `activityOrbScope`. */
+    readonly scope: string;
+  };
 }
 
 /** Matches ThreadStatusLine, so every line at the end of the timeline reads as one family. */
@@ -31,30 +44,71 @@ function ThreadNowLine({
   /** Announces the line when it appears; only for something that needs the user. */
   readonly announce?: boolean;
 }) {
+  const { activity } = item;
   return (
     <div
+      // The orb, shimmer, glow and ticking digits all pause while the line is offscreen.
+      ref={activity ? observeVisibleAnimation : undefined}
       role={announce ? "alert" : undefined}
       className={cn(lineClassName, "items-baseline")}
       data-thread-now-line="true"
+      data-thread-now-activity={activity?.mode}
     >
-      <span aria-hidden className="flex size-3.5 shrink-0 self-center items-center justify-center">
-        {item.icon}
+      <span
+        aria-hidden
+        className={cn(
+          "flex size-3.5 shrink-0 self-center items-center justify-center",
+          activity && "thread-now-glow",
+        )}
+      >
+        {activity ? (
+          <ActivityOrb key={activity.mode} mode={activity.mode} scope={activity.scope} />
+        ) : (
+          item.icon
+        )}
       </span>
-      <span className="min-w-0 truncate">
-        {item.title}
-        {item.description ? (
-          <>
-            {" "}
-            <span className="ms-0.5 text-muted-foreground/60 light:text-muted-foreground/80">
-              {item.description}
-            </span>
-          </>
+      <span className={cn("min-w-0 truncate", activity && "relative")}>
+        <ThreadNowText item={item} />
+        {activity ? (
+          <ActivityShimmerOverlay className="truncate">
+            <ThreadNowText item={item} highlighted />
+          </ActivityShimmerOverlay>
         ) : null}
       </span>
       {item.actions ? (
         <span className="ms-1.5 flex shrink-0 items-baseline gap-2.5">{item.actions}</span>
       ) : null}
     </div>
+  );
+}
+
+/** The title and its detail; the shimmer's copy lifts the detail a little less than the title. */
+function ThreadNowText({
+  item,
+  highlighted = false,
+}: {
+  readonly item: ThreadNowItem;
+  readonly highlighted?: boolean;
+}) {
+  return (
+    <>
+      {item.title}
+      {item.description ? (
+        <>
+          {" "}
+          <span
+            className={cn(
+              "ms-0.5",
+              highlighted
+                ? "text-foreground/70"
+                : "text-muted-foreground/60 light:text-muted-foreground/80",
+            )}
+          >
+            {item.description}
+          </span>
+        </>
+      ) : null}
+    </>
   );
 }
 

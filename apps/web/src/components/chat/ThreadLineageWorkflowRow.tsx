@@ -13,7 +13,8 @@ import { useState, type ReactNode } from "react";
 import { AgentElapsed } from "./AgentElapsed";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
-import { ThreadRelationshipIcon } from "./ThreadRelationshipIcon";
+import { isLiveLineageStatus, ThreadRelationshipIcon } from "./ThreadRelationshipIcon";
+import { ThreadLineageRowTitle } from "./ThreadLineageRowTitle";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { cn } from "../../lib/utils";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -102,7 +103,12 @@ function WorkflowMemberRow({
             providerEntries={providerEntries}
             status={member.status}
           />
-          <span className="min-w-0 flex-1 truncate">{member.title}</span>
+          {/* A member's progress is its prompt, not live news, so it stays in the hover card. */}
+          <ThreadLineageRowTitle
+            title={member.title}
+            live={isLiveLineageStatus(member.status)}
+            variant="member"
+          />
           <span className="sr-only">{member.status}</span>
           {member.startedAt ? (
             <span className="shrink-0 text-2xs font-normal tabular-nums text-muted-foreground">

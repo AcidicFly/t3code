@@ -15,7 +15,8 @@ export type ActivityOrbMode =
   | "web"
   | "agent"
   | "work"
-  | "compact";
+  | "compact"
+  | "wait";
 
 /** A dot's offset from the orb's center in px, and its scale. */
 type Pose = readonly [x: number, y: number, scale: number];
@@ -143,6 +144,18 @@ const DANCES: Record<ActivityOrbMode, Dance> = {
       { from: polar(5, -90), to: polar(3.5, -90) },
       { from: polar(5, 30), to: polar(3.5, 30), lag: 1 / 3 },
       { from: polar(5, 150), to: polar(3.5, 150), lag: 2 / 3 },
+    ],
+  },
+  // Waiting on work in the background: a row of dots swelling in turn, patient but awake.
+  wait: {
+    swingMs: 700,
+    swingEase: SINE,
+    turnMs: null,
+    symmetry: 2,
+    dots: [
+      { from: [-5, 0, 0.6], to: [-5, 0, 1.3] },
+      { from: [0, 0, 0.6], to: [0, 0, 1.3], lag: 0.2 },
+      { from: [5, 0, 0.6], to: [5, 0, 1.3], lag: 0.4 },
     ],
   },
   // Context compaction: the outer dots squeeze into the middle one, which swells as it takes

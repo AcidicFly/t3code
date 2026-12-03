@@ -9,8 +9,13 @@ import { useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
+
 import { render } from "../../../test/render";
+import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ComposerEffortColumn, describeComposerEffort } from "./ComposerModelEffort";
+import { modelPickerModelKey } from "./modelPickerKeys";
+import { DockedPickerContext, type DockedPickerModel } from "./ProviderModelPicker";
 import type { TraitsSelectionInput } from "./TraitsPicker";
 
 // Shaped like Devin over ACP: its session mode comes first, and its reasoning id is its own.
@@ -167,4 +172,135 @@ it("steps the effort slider with Left and Right, and picks a level by its dot", 
     .element(screen.getByRole("radio", { name: "Low" }))
     .toHaveAttribute("aria-checked", "true");
   await expect.element(screen.getByRole("radio", { name: "Low" })).toHaveFocus();
+});
+
+const pickerInstanceId = ProviderInstanceId.make("codex");
+
+function reasoningModel(
+  slug: string,
+  name: string,
+  levels: ReadonlyArray<{ id: string; label: string; isDefault?: true }>,
+): ServerProviderModel {
+  return {
+    slug,
+    name,
+    isCustom: false,
+    capabilities: createModelCapabilities({
+      optionDescriptors: [
+        {
+          id: "reasoningEffort",
+          label: "Reasoning",
+          type: "select",
+          role: "reasoning",
+          options: levels,
+        },
+      ],
+    }),
+  };
+}
+
+const pickerModels = [
+  reasoningModel("alpha", "Alpha", [
+    { id: "low", label: "Low", isDefault: true },
+    { id: "high", label: "High" },
+  ]),
+  reasoningModel("beta", "Beta", [
+    { id: "low", label: "Low" },
+    { id: "high", label: "High", isDefault: true },
+    { id: "max", label: "Max" },
+  ]),
+];
+const [pickerEntry] = deriveProviderInstanceEntries([
+  {
+    instanceId: pickerInstanceId,
+    driver: ProviderDriverKind.make("codex"),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-01-01T00:00:00.000Z",
+    models: pickerModels,
+    slashCommands: [],
+    skills: [],
+  },
+]);
+
+function pickerModel(slug: string, name: string): DockedPickerModel {
+  return {
+    key: modelPickerModelKey(pickerInstanceId, slug),
+    instanceId: pickerInstanceId,
+    slug,
+    label: name,
+    entry: pickerEntry!,
+    option: { slug, name },
+  };
+}
+
+/** The column as the docked picker hosts it, previewing Beta while Alpha is selected. */
+function PreviewingColumn(props: { pickable: boolean }) {
+  const [model, setModel] = useState("alpha");
+  const [options, setOptions] = useState<
+    Readonly<Record<string, ReadonlyArray<ProviderOptionSelection>>>
+  >({});
+  const traits: TraitsSelectionInput = {
+    provider: pickerEntry!.driverKind,
+    instanceId: pickerInstanceId,
+    models: pickerModels,
+    model,
+    modelOptions: options[model] ?? [],
+    onModelOptionsChange: (next) => setOptions((current) => ({ ...current, [model]: next ?? [] })),
+  };
+  const selected = pickerModel(model, model === "beta" ? "Beta" : "Alpha");
+  const preview = model === "beta" ? null : pickerModel("beta", "Beta");
+  const level = options[model]?.find((option) => option.id === "reasoningEffort")?.value;
+  return (
+    <DockedPickerContext
+      value={{
+        modelLabel: selected.label,
+        environmentId: null,
+        providers: [],
+        shown: preview ?? selected,
+        preview,
+        selectPreview:
+          preview && props.pickable
+            ? () => {
+                setModel("beta");
+                return "beta";
+              }
+            : null,
+      }}
+    >
+      {/* The docked pane's width: the slider picks by where the pointer lands on its track. */}
+      <div data-model-picker-effort className="flex w-48 flex-col">
+        <ComposerEffortColumn traits={traits} />
+      </div>
+      <p role="status">{`${model}: ${String(level ?? "default")}`}</p>
+    </DockedPickerContext>
+  );
+}
+
+it("shows a previewed model's levels and picks the model at the level chosen", async () => {
+  await using screen = await render(<PreviewingColumn pickable />, { router: false }); // no routes involved
+  // Beta's three levels, at its own default, while Alpha stays selected.
+  await expect
+    .element(screen.getByRole("radiogroup", { name: "Reasoning" }).getByRole("radio"))
+    .toHaveLength(3);
+  await expect
+    .element(screen.getByRole("radio", { name: "High" }))
+    .toHaveAttribute("aria-checked", "true");
+  await expect.element(screen.getByText("Beta", { exact: true })).toBeInTheDocument();
+  await expect.element(screen.getByRole("status")).toHaveTextContent("alpha: default");
+
+  await userEvent.click(screen.getByRole("radio", { name: "Max" }));
+  await expect.element(screen.getByRole("status")).toHaveTextContent("beta: max");
+  await expect
+    .element(screen.getByRole("radio", { name: "Max" }))
+    .toHaveAttribute("aria-checked", "true");
+});
+
+it("keeps a preview it cannot pick from changing anything", async () => {
+  await using screen = await render(<PreviewingColumn pickable={false} />, { router: false }); // no routes involved
+  await expect.element(screen.getByRole("radio", { name: "Max" })).toBeDisabled();
+  await expect.element(screen.getByRole("status")).toHaveTextContent("alpha: default");
 });

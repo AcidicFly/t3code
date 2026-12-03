@@ -75,6 +75,7 @@ import {
 } from "../../providerInstances";
 import { providerModelKey, sortProviderModelItems } from "../../modelOrdering";
 import { hasRuntimeModelCatalog } from "../../providerModels";
+import type { ModelPickerPreviewEvent } from "./useModelPickerPreview";
 
 type ModelPickerItem = {
   slug: string;
@@ -370,6 +371,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   onFocusEffort?: () => void;
   /** Closes the list column, inside the popup's fixed height. */
   listFooter?: ReactNode;
+  /** Tells a docked pane which model the user is looking at: the highlighted row or browsed tab. */
+  onPreviewEvent?: (event: ModelPickerPreviewEvent) => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -384,6 +387,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     onToggleModel,
     onRequestClose,
     onOpenProviderSetup,
+    onPreviewEvent,
   } = props;
   const [searchQuery, setSearchQuery] = useState("");
   const modelListRef = useRef<LegendListRef | null>(null);
@@ -494,15 +498,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
   const focusSearchInput = () => {
     searchInputRef.current?.focus({ preventScroll: true });
-  };
-
-  const handleSelectInstance = (instanceId: ProviderInstanceId | "favorites") => {
-    setSelectedInstanceId(instanceId);
-    // Focusing the search on touch raises the on-screen keyboard on every provider tap.
-    if (window.matchMedia("(pointer: coarse)").matches) return;
-    window.requestAnimationFrame(() => {
-      focusSearchInput();
-    });
   };
 
   const toggleLegacySection = (instanceId: ProviderInstanceId) => {
@@ -698,6 +693,42 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   })();
   const showSidebar = !isSearching && sidebarInstanceEntries.length > 0;
   const instanceOrder = instanceEntries.map((entry) => entry.instanceId);
+
+  /** A tab's pickable models in list order; older models wait behind "Show more", so they sit out. */
+  const previewTabEvent = (tab: ProviderInstanceId | "favorites"): ModelPickerPreviewEvent => {
+    const inTab = flatModels.filter((model) => {
+      const isFavorite = favoritesSet.has(providerModelKey(model.instanceId, model.slug));
+      return (
+        matchesLockedProvider(model) &&
+        (tab === "favorites"
+          ? isFavorite
+          : model.instanceId === tab && (!model.isLegacy || isFavorite)) &&
+        !getModelDisabledReason?.(model.instanceId, model.slug)
+      );
+    });
+    const modelKeys = sortProviderModelItems(inTab, {
+      favoriteModelKeys: favoritesSet,
+      groupFavorites: tab !== "favorites",
+      instanceOrder: tab === "favorites" ? instanceOrder : [],
+    }).map((model) => modelPickerModelKey(model.instanceId, model.slug));
+    return {
+      kind: "tab",
+      tab,
+      modelKeys,
+      selectedKey:
+        activeModelKey !== null && modelKeys.includes(activeModelKey) ? activeModelKey : null,
+    };
+  };
+
+  const handleSelectInstance = (instanceId: ProviderInstanceId | "favorites") => {
+    setSelectedInstanceId(instanceId);
+    if (onPreviewEvent) onPreviewEvent(previewTabEvent(instanceId));
+    // Focusing the search on touch raises the on-screen keyboard on every provider tap.
+    if (window.matchMedia("(pointer: coarse)").matches) return;
+    window.requestAnimationFrame(() => {
+      focusSearchInput();
+    });
+  };
 
   const filteredModels = (() => {
     let result = flatModels;
@@ -976,6 +1007,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 }
         }
         data-model-picker-content="true"
+        onPointerMove={onPreviewEvent ? () => onPreviewEvent({ kind: "pointer-move" }) : undefined}
       >
         {showSidebar && (
           <ModelPickerSidebar
@@ -1013,6 +1045,15 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 animated: false,
               });
             }
+            onPreviewEvent?.({
+              kind: "highlight",
+              // Section toggles such as "Show more" are not models to preview.
+              modelKey:
+                typeof modelKey === "string" && parseModelPickerModelKey(modelKey) !== null
+                  ? modelKey
+                  : null,
+              reason: eventDetails.reason,
+            });
           }}
           onValueChange={(value, details) => {
             const modelKey = Array.isArray(value)

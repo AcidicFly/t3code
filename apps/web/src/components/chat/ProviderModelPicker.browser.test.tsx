@@ -5,7 +5,7 @@ import {
   type ModelSelection,
 } from "@t3tools/contracts";
 import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
-import { useState } from "react";
+import { use, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -14,7 +14,8 @@ import "~/index.css";
 import { act, fakeTimers, render } from "../../../test/render";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
-import { ProviderModelPicker } from "./ProviderModelPicker";
+import { DockedPickerContext, ProviderModelPicker } from "./ProviderModelPicker";
+import { MODEL_PICKER_PREVIEW_REST_MS } from "./useModelPickerPreview";
 
 it("keeps each registry image when adding a model from another ACP agent", async () => {
   const icons = [
@@ -386,4 +387,101 @@ it("opens the next provider's tooltip at once while moving down the picker sideb
   await userEvent.hover(second);
   await act(() => vi.advanceTimersByTime(1));
   expect(second.element()).toHaveAttribute("data-popup-open");
+});
+
+/** A docked pane that names the model it shows and can pick a previewed one. */
+function PreviewPane() {
+  const picker = use(DockedPickerContext);
+  return (
+    <>
+      <p data-testid="pane-model">
+        {picker.preview ? `Previewing ${picker.preview.label}` : `Showing ${picker.modelLabel}`}
+      </p>
+      <button
+        type="button"
+        disabled={!picker.selectPreview}
+        onClick={() => picker.selectPreview?.()}
+      >
+        Pick preview
+      </button>
+    </>
+  );
+}
+
+it("previews the model under the user's attention in the docked pane without picking it", async () => {
+  // Claude's trigger names drop "Claude", so its models go by a name of their own.
+  const entries = deriveProviderInstanceEntries(
+    [
+      ["Codex", "Codex"],
+      ["Claude", "Opus"],
+    ].map(([name, family]) => ({
+      instanceId: ProviderInstanceId.make(name!.toLowerCase()),
+      driver: ProviderDriverKind.make(name!.toLowerCase()),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready" as const,
+      auth: { status: "authenticated" as const },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [
+        { slug: "first", name: `${family} first`, isCustom: false, capabilities: {} },
+        { slug: "second", name: `${family} second`, isCustom: false, capabilities: {} },
+        { slug: "third", name: `${family} third`, isCustom: false, capabilities: {} },
+      ],
+      slashCommands: [],
+      skills: [],
+    })),
+  );
+  const [codex, claude] = entries;
+  const onPick = vi.fn();
+
+  function Picker() {
+    const [selection, setSelection] = useState({ instanceId: codex!.instanceId, model: "first" });
+    return (
+      <ProviderModelPicker
+        environmentId={null}
+        activeInstanceId={selection.instanceId}
+        model={selection.model}
+        lockedProvider={null}
+        instanceEntries={entries}
+        modelOptionsByInstance={new Map(entries.map((entry) => [entry.instanceId, entry.models]))}
+        triggerAriaLabel="Choose model"
+        onInstanceModelChange={(instanceId, model) => {
+          onPick(instanceId, model);
+          setSelection({ instanceId, model });
+        }}
+        effortColumn={<PreviewPane />}
+      />
+    );
+  }
+
+  await using screen = await render(<Picker />);
+  await screen.getByRole("button", { name: "Choose model" }).click();
+  const status = page.getByTestId("pane-model");
+  await expect.element(status).toHaveTextContent("Showing Codex first");
+
+  // The keyboard previews at once.
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(status).toHaveTextContent("Previewing Codex second");
+
+  {
+    // A pointer previews only once it rests on a row.
+    using _timers = fakeTimers();
+    await userEvent.hover(page.getByRole("option", { name: /Codex third/ }));
+    await act(() => vi.advanceTimersByTime(MODEL_PICKER_PREVIEW_REST_MS / 2));
+    expect(status.element()).toHaveTextContent("Previewing Codex second");
+    await act(() => vi.advanceTimersByTime(MODEL_PICKER_PREVIEW_REST_MS));
+    expect(status.element()).toHaveTextContent("Previewing Codex third");
+  }
+  expect(onPick).not.toHaveBeenCalled();
+
+  // Switching tabs previews that provider's first model.
+  await page.getByRole("button", { name: /^Claude/ }).click();
+  await expect.element(status).toHaveTextContent("Previewing Opus first");
+  expect(onPick).not.toHaveBeenCalled();
+
+  // The pane picks what it previews.
+  await page.getByRole("button", { name: "Pick preview" }).click();
+  expect(onPick).toHaveBeenCalledExactlyOnceWith(claude!.instanceId, "first");
+  await expect.element(status).toHaveTextContent("Showing Opus first");
 });

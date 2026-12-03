@@ -15,9 +15,44 @@ export type EffortSliderStop = {
 /** The knob's diameter; the track is a little shorter so the knob stands proud of it. */
 const KNOB = "1.75rem";
 
+/*
+ * Damped springs sampled for CSS linear(), so the motion stays on the compositor with no JS loop.
+ * The knob overshoots its level by about 6%, the fill settles softer and starts later so its edge
+ * trails the knob, and the knob's squish wobbles.
+ */
+const KNOB_SPRING = [
+  0, 0.035, 0.124, 0.243, 0.375, 0.507, 0.631, 0.741, 0.834, 0.909, 0.966, 1.008, 1.036, 1.053,
+  1.062, 1.063, 1.06, 1.054, 1.046, 1.038, 1.029, 1.022, 1.015, 1.009, 1.005, 1.001, 0.999, 0.997,
+  0.996, 0.996, 0.996, 0.996, 0.997, 0.997, 0.998, 0.998, 1,
+];
+const FILL_SPRING = [
+  0, 0.037, 0.124, 0.238, 0.36, 0.478, 0.587, 0.682, 0.762, 0.828, 0.881, 0.921, 0.951, 0.973,
+  0.989, 0.999, 1.006, 1.009, 1.011, 1.011, 1.01, 1.009, 1.008, 1.007, 1.005, 1.004, 1.003, 1.002,
+  1,
+];
+const SQUISH_SPRING = [
+  0, 0.066, 0.228, 0.436, 0.65, 0.84, 0.992, 1.097, 1.157, 1.179, 1.171, 1.145, 1.109, 1.07, 1.035,
+  1.006, 0.986, 0.973, 0.968, 0.969, 0.973, 0.979, 0.986, 0.993, 0.998, 1.002, 1.004, 1.006, 1.006,
+  1.005, 1.004, 1.003, 1.002, 1.001, 1, 0.999, 1,
+];
+const easing = (samples: ReadonlyArray<number>) => `linear(${samples.join(", ")})`;
+/** Matches the fill's duration-600 and delay-30 classes. */
+const FILL_MS = 600;
+const FILL_LAG_MS = 30;
+/** The fill's visible end is the knob's far edge, about 9% of the run past the level itself. */
+const FILL_EDGE_LEAD = 0.09;
+
 /** Where stop `index` of `count` sits along the track, as a 0–1 share of its run. */
 function share(index: number, count: number) {
   return count > 1 ? index / (count - 1) : 0;
+}
+
+/** When the fill's moving edge crosses dot `index` on a move from `from` to `to`, in ms. */
+function sweptAt(index: number, from: number, to: number, count: number) {
+  const start = share(from, count);
+  const progress = (share(index, count) - FILL_EDGE_LEAD - start) / (share(to, count) - start);
+  const sample = FILL_SPRING.findIndex((at) => at >= Math.min(1, progress));
+  return Math.round(FILL_LAG_MS + (Math.max(0, sample) / (FILL_SPRING.length - 1)) * FILL_MS);
 }
 
 /**
@@ -31,7 +66,7 @@ export function EffortSlider(props: {
   value: string | null;
   /** Names a value the levels do not include, such as an Ultrathink prompt's. */
   valueLabel?: string | undefined;
-  /** The provider's brand color; monochrome logos get a neutral fill. */
+  /** The provider's brand color; monochrome logos get the theme's ink. */
   accent: string | null;
   disabled?: boolean | undefined;
   onPick: (id: string) => void;
@@ -53,8 +88,23 @@ export function EffortSlider(props: {
   const resting = drag ?? (selected === -1 ? null : selected);
   const shown = preview ?? resting;
   const shownStop = shown === null ? null : stops[shown];
+  const shownLabel = shownStop?.label ?? props.valueLabel ?? props.label;
   const defaultStop = stops.find((stop) => stop.isDefault) ?? null;
   const defaultWord = gt({ context: "marks the default option" })`Default`;
+  // The registered --effort-accent drops a value that is not a color, which would hide the fill.
+  const accent = props.accent && CSS.supports("color", props.accent) ? props.accent : null;
+
+  // Where the fill last moved from, so each dot it sweeps pops as the fill's edge reaches it.
+  const [travel, setTravel] = useState({ from: resting, to: resting, turn: 0 });
+  if (travel.to !== resting) setTravel({ from: travel.to, to: resting, turn: travel.turn + 1 });
+  // A higher level's name rises into place; a lower one's drops in.
+  const [labelMove, setLabelMove] = useState({ at: shown, rising: true });
+  if (labelMove.at !== shown) {
+    setLabelMove({
+      at: shown,
+      rising: shown === null || labelMove.at === null || shown > labelMove.at,
+    });
+  }
 
   const indexAt = (clientX: number) => {
     const track = trackRef.current;
@@ -116,24 +166,30 @@ export function EffortSlider(props: {
           "--effort-knob": KNOB,
           // The focus ring sits just outside the knob, drawn inset on a slightly larger circle.
           "--effort-halo": `calc(${KNOB} + 0.375rem)`,
+          // Monochrome logos fill with the theme's ink: near-white on dark, near-black on light.
           "--effort-accent":
-            props.accent ?? "color-mix(in oklab, var(--foreground) 46%, transparent)",
+            accent ?? "color-mix(in oklab, var(--foreground) 88%, var(--background))",
+          // Dots on the fill: white on brand colors, black once the fill turns pale (light ink, yellow).
+          "--effort-dot":
+            "oklch(from var(--effort-accent) clamp(0, (0.8 - l) * 100, 1) 0 0 / 0.72)",
+          "--effort-label": "color-mix(in oklab, var(--effort-accent) 84%, var(--foreground))",
         } as CSSProperties
       }
     >
       <div className="grid h-5 grid-cols-[1.25rem_1fr_1.25rem] items-center">
         <span
+          // A new name enters from blur instead of swapping in place.
+          key={shownLabel}
           aria-hidden="true"
           className={cn(
-            "col-start-2 truncate text-center font-medium text-sm transition-colors",
+            "col-start-2 truncate text-center font-medium text-sm transition-[opacity,translate,filter] duration-200 ease-out starting:opacity-0 starting:blur-xs motion-reduce:transition-none",
+            labelMove.rising ? "starting:translate-y-2" : "starting:-translate-y-2",
             preview !== null && preview !== resting
               ? "text-muted-foreground"
-              : props.accent
-                ? "text-(--effort-accent)"
-                : "text-foreground",
+              : "text-(--effort-label)",
           )}
         >
-          {shownStop?.label ?? props.valueLabel ?? props.label}
+          {shownLabel}
         </span>
         {defaultStop && props.value !== defaultStop.id && !props.disabled ? (
           <SharedTooltipTrigger
@@ -158,8 +214,9 @@ export function EffortSlider(props: {
         ref={trackRef}
         role="radiogroup"
         aria-label={props.label}
+        data-dragging={drag !== null ? "" : undefined}
         className={cn(
-          "@container relative h-(--effort-knob) touch-none select-none",
+          "group/track @container relative h-(--effort-knob) touch-none select-none",
           props.disabled ? "cursor-not-allowed" : "cursor-pointer",
         )}
         style={{ "--effort-t": share(resting ?? 0, count) } as CSSProperties}
@@ -187,17 +244,29 @@ export function EffortSlider(props: {
           <div
             aria-hidden="true"
             className={cn(
-              "absolute inset-0 rounded-full bg-(--effort-accent) transition-[translate] duration-200 ease-out motion-reduce:transition-none",
+              "absolute inset-0 rounded-full transition-[translate,opacity] delay-30 duration-600 motion-reduce:transition-none",
               resting === null && "opacity-0",
             )}
             style={{
               translate: "calc((100cqw - var(--effort-knob)) * (var(--effort-t) - 1)) 0",
+              // Brightest under the knob, thinning toward the start like a trail.
+              backgroundImage:
+                "linear-gradient(to right, color-mix(in oklab, var(--effort-accent) 58%, transparent), var(--effort-accent) calc(100% - var(--effort-knob)))",
+              transitionTimingFunction: easing(FILL_SPRING),
             }}
           />
         </div>
         {stops.map((stop, index) => {
           const isSelected = stop.id === props.value;
           const filled = resting !== null && index < resting;
+          const { from, to } = travel;
+          const sweep =
+            from !== null &&
+            to !== null &&
+            index >= Math.min(from, to) &&
+            index < Math.max(from, to)
+              ? `${sweptAt(index, from, to, count)}ms`
+              : undefined;
           return (
             <button
               key={stop.id}
@@ -226,10 +295,17 @@ export function EffortSlider(props: {
             >
               <span
                 aria-hidden="true"
+                // Alternating names restart the pop on every sweep; the delay waits for the fill's edge.
+                data-effort-pop={sweep ? (travel.turn % 2 === 0 ? "a" : "b") : undefined}
                 className={cn(
-                  "size-1.25 rounded-full transition-colors duration-200",
-                  filled ? "bg-white/72" : "bg-foreground/32",
+                  "size-1.25 rounded-full transition-colors duration-150 motion-reduce:transition-none",
+                  filled ? "bg-(--effort-dot)" : "bg-foreground/32",
                 )}
+                style={
+                  sweep
+                    ? ({ transitionDelay: sweep, "--effort-pop-delay": sweep } as CSSProperties)
+                    : undefined
+                }
               />
               <span
                 aria-hidden="true"
@@ -241,9 +317,21 @@ export function EffortSlider(props: {
         {resting !== null ? (
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 left-0 z-10 size-(--effort-knob) rounded-full bg-white shadow-md transition-[translate] duration-200 ease-out motion-reduce:transition-none"
-            style={{ translate: "calc((100cqw - var(--effort-knob)) * var(--effort-t)) 0" }}
-          />
+            className="pointer-events-none absolute top-0 left-0 z-10 size-(--effort-knob) transition-[translate] duration-560 motion-reduce:transition-none"
+            style={{
+              translate: "calc((100cqw - var(--effort-knob)) * var(--effort-t)) 0",
+              transitionTimingFunction: easing(KNOB_SPRING),
+            }}
+          >
+            {props.disabled ? null : (
+              <span className="absolute inset-0 scale-75 rounded-full bg-(--effort-accent) opacity-0 blur-sm transition-[opacity,scale] duration-300 ease-out group-hover/track:scale-150 group-hover/track:opacity-45 group-has-focus-visible/track:scale-150 group-has-focus-visible/track:opacity-45 group-data-dragging/track:scale-165 group-data-dragging/track:opacity-60 motion-reduce:transition-none" />
+            )}
+            <span
+              // The hairline keeps the knob's edge on pale fills: yellow, or the ink in dark mode.
+              className="absolute inset-0 rounded-full bg-white shadow-md inset-ring inset-ring-black/8 transition-[scale] duration-420 group-data-dragging/track:scale-x-115 group-data-dragging/track:scale-y-90 motion-reduce:transition-none"
+              style={{ transitionTimingFunction: easing(SQUISH_SPRING) }}
+            />
+          </span>
         ) : null}
       </div>
       <p className="line-clamp-3 min-h-8 px-0.5 text-muted-foreground text-xs leading-4">

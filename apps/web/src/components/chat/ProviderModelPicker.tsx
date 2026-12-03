@@ -4,13 +4,17 @@ import {
   type EnvironmentId,
   type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
+  type ServerProvider,
 } from "@t3tools/contracts";
+import { resolveSelectableModel } from "@t3tools/shared/model";
 import { RegistryContext } from "@effect/atom-react";
 import { T, useGT, plural, part } from "gt-react";
 import {
+  type ComponentProps,
   createContext,
   memo,
   type ReactNode,
+  type RefObject,
   useContext,
   useEffect,
   useEffectEvent,
@@ -22,6 +26,8 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
+import { modelPickerModelKey, parseModelPickerModelKey } from "./modelPickerKeys";
+import { useModelPickerPreview } from "./useModelPickerPreview";
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
@@ -85,8 +91,144 @@ function lockBackgroundScroll(popup: HTMLElement | null) {
   };
 }
 
-/** What a docked effort column needs from its picker: the model it serves. */
-export const DockedPickerContext = createContext<{ modelLabel: string }>({ modelLabel: "" });
+/** A model the docked pane can show. */
+export type DockedPickerModel = {
+  readonly key: string;
+  readonly instanceId: ProviderInstanceId;
+  readonly slug: string;
+  /** Its name as the trigger would show it. */
+  readonly label: string;
+  readonly entry: ProviderInstanceEntry;
+  readonly option: ModelEsque | undefined;
+};
+
+/** What a docked effort column needs from its picker: the model it serves and the one previewed. */
+export const DockedPickerContext = createContext<{
+  /** The selected model's name, as the trigger shows it. */
+  modelLabel: string;
+  environmentId: EnvironmentId | null;
+  providers: ReadonlyArray<ServerProvider>;
+  /** The previewed model, else the selected one. */
+  shown: DockedPickerModel | null;
+  /** The model the user is looking at in the list, while it is not the selected one. */
+  preview: DockedPickerModel | null;
+  /**
+   * Picks the previewed model the way picking its row does, and returns the slug it picked, or
+   * null when the pick did not go through. Null when the pane may only show the preview, such as
+   * while several models are selected or the model cannot be picked.
+   */
+  selectPreview: (() => string | null) | null;
+}>({
+  modelLabel: "",
+  environmentId: null,
+  providers: [],
+  shown: null,
+  preview: null,
+  selectPreview: null,
+});
+
+function dockedPickerModel(
+  instanceId: ProviderInstanceId,
+  slug: string,
+  instanceEntries: ReadonlyArray<ProviderInstanceEntry>,
+  modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>,
+): DockedPickerModel | null {
+  const entry = instanceEntries.find((candidate) => candidate.instanceId === instanceId);
+  if (!entry) return null;
+  const option = modelOptionsByInstance.get(instanceId)?.find((model) => model.slug === slug);
+  return {
+    key: modelPickerModelKey(instanceId, slug),
+    instanceId,
+    slug,
+    label: option ? getTriggerDisplayModelName(option, entry.driverKind) : slug,
+    entry,
+    option,
+  };
+}
+
+/**
+ * The docked popup's body: the list, the effort pane beside it, and the footer. It mounts with the
+ * popup, so every opening starts out showing the selected model.
+ */
+function DockedPickerBody(props: {
+  picker: ComponentProps<typeof ModelPickerContent>;
+  effortColumn: ReactNode;
+  footer: ReactNode;
+  searchInputRef: RefObject<HTMLInputElement | null>;
+  environmentId: EnvironmentId | null;
+  instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
+  modelLabel: string;
+  selected: DockedPickerModel | null;
+  /** False while several models are selected: a previewed level then has no one model to join. */
+  canPickPreview: boolean;
+  getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
+  onPick: (instanceId: ProviderInstanceId, model: string) => void;
+}) {
+  const { previewKey, onEvent, paneProps } = useModelPickerPreview();
+  const previewed =
+    previewKey !== null && previewKey !== props.selected?.key
+      ? parseModelPickerModelKey(previewKey)
+      : null;
+  const preview = previewed
+    ? dockedPickerModel(
+        previewed.instanceId,
+        previewed.slug,
+        props.instanceEntries,
+        props.modelOptionsByInstance,
+      )
+    : null;
+  const selectPreview =
+    preview &&
+    props.canPickPreview &&
+    !props.getModelDisabledReason(preview.instanceId, preview.slug)
+      ? () => {
+          const picked = resolveSelectableModel(
+            preview.entry.driverKind,
+            preview.slug,
+            props.modelOptionsByInstance.get(preview.instanceId) ?? [],
+          );
+          if (!picked) return null;
+          props.onPick(preview.instanceId, picked);
+          return picked;
+        }
+      : null;
+  return (
+    <DockedPickerContext
+      value={{
+        modelLabel: props.modelLabel,
+        environmentId: props.environmentId,
+        providers: props.instanceEntries.map((entry) => entry.snapshot),
+        shown: preview ?? props.selected,
+        preview,
+        selectPreview,
+      }}
+    >
+      <div className="flex max-h-(--available-height) flex-col">
+        {/* One fixed height, so a model with more options never resizes the popup. Short
+            windows shrink it and keep the footer. */}
+        <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
+          <ModelPickerContent {...props.picker} onPreviewEvent={onEvent} />
+          <div
+            data-model-picker-effort
+            className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+            {...paneProps}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
+                return;
+              event.preventDefault();
+              event.stopPropagation();
+              props.searchInputRef.current?.focus();
+            }}
+          >
+            {props.effortColumn}
+          </div>
+        </div>
+        {props.footer}
+      </div>
+    </DockedPickerContext>
+  );
+}
 
 export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   environmentId: EnvironmentId | null;
@@ -300,47 +442,45 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     "data-chat-provider-model-picker-label": "true",
   } as const;
 
-  const picker = (
-    <ModelPickerContent
-      searchInputRef={searchInputRef}
-      environmentId={props.environmentId}
-      workspaceCwd={props.workspaceCwd ?? null}
-      activeInstanceId={activeInstanceId}
-      model={props.model}
-      {...(props.selectedModels !== undefined ? { selectedModels: props.selectedModels } : {})}
-      {...(props.onToggleModel
-        ? {
-            onToggleModel: (instanceId: ProviderInstanceId, model: string) => {
-              if (!props.disabled) props.onToggleModel?.(instanceId, model);
-            },
-          }
-        : {})}
-      lockedProvider={props.lockedProvider}
-      lockedContinuationGroupKey={props.lockedContinuationGroupKey ?? null}
-      instanceEntries={props.instanceEntries}
-      {...(props.keybindings ? { keybindings: props.keybindings } : {})}
-      modelOptionsByInstance={props.modelOptionsByInstance}
-      terminalOpen={props.terminalOpen ?? false}
-      onRequestClose={() => setIsMenuOpen(false)}
-      {...(props.onOpenProviderSetup ? { onOpenProviderSetup: props.onOpenProviderSetup } : {})}
-      getModelDisabledReason={(instanceId, model) =>
-        props.disabled
-          ? gt`Model picker is disabled`
-          : (props.getModelDisabledReason?.(instanceId, model) ?? null)
-      }
-      onInstanceModelChange={handleInstanceModelChange}
-      {...(docked
-        ? {
-            docked,
-            onFocusEffort: () => void focusEffort("any"),
-            // Inside the fixed height, so switching to or from a ChatGPT plan never resizes it.
-            ...(props.selectedModels === undefined
-              ? { listFooter: <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} /> }
-              : {}),
-          }
-        : {})}
-    />
-  );
+  const getModelDisabledReason = (instanceId: ProviderInstanceId, model: string) =>
+    props.disabled
+      ? gt`Model picker is disabled`
+      : (props.getModelDisabledReason?.(instanceId, model) ?? null);
+  const pickerProps: ComponentProps<typeof ModelPickerContent> = {
+    searchInputRef,
+    environmentId: props.environmentId,
+    workspaceCwd: props.workspaceCwd ?? null,
+    activeInstanceId,
+    model: props.model,
+    ...(props.selectedModels !== undefined ? { selectedModels: props.selectedModels } : {}),
+    ...(props.onToggleModel
+      ? {
+          onToggleModel: (instanceId: ProviderInstanceId, model: string) => {
+            if (!props.disabled) props.onToggleModel?.(instanceId, model);
+          },
+        }
+      : {}),
+    lockedProvider: props.lockedProvider,
+    lockedContinuationGroupKey: props.lockedContinuationGroupKey ?? null,
+    instanceEntries: props.instanceEntries,
+    ...(props.keybindings ? { keybindings: props.keybindings } : {}),
+    modelOptionsByInstance: props.modelOptionsByInstance,
+    terminalOpen: props.terminalOpen ?? false,
+    onRequestClose: () => setIsMenuOpen(false),
+    ...(props.onOpenProviderSetup ? { onOpenProviderSetup: props.onOpenProviderSetup } : {}),
+    getModelDisabledReason,
+    onInstanceModelChange: handleInstanceModelChange,
+    ...(docked
+      ? {
+          docked,
+          onFocusEffort: () => void focusEffort("any"),
+          // Inside the fixed height, so switching to or from a ChatGPT plan never resizes it.
+          ...(props.selectedModels === undefined
+            ? { listFooter: <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} /> }
+            : {}),
+        }
+      : {}),
+  };
 
   return (
     <Popover
@@ -482,31 +622,31 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         touchBackdrop
       >
         {props.effortColumn ? (
-          <DockedPickerContext value={{ modelLabel: triggerTitle }}>
-            <div className="flex max-h-(--available-height) flex-col">
-              {/* One fixed height, so a model with more options never resizes the popup. Short
-                  windows shrink it and keep the footer. */}
-              <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
-                {picker}
-                <div
-                  data-model-picker-effort
-                  className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
-                  onKeyDown={(event) => {
-                    if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
-                      return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    searchInputRef.current?.focus();
-                  }}
-                >
-                  {props.effortColumn}
-                </div>
-              </div>
-              {props.footer}
-            </div>
-          </DockedPickerContext>
+          <DockedPickerBody
+            picker={pickerProps}
+            effortColumn={props.effortColumn}
+            footer={props.footer}
+            searchInputRef={searchInputRef}
+            environmentId={props.environmentId}
+            instanceEntries={props.instanceEntries}
+            modelOptionsByInstance={props.modelOptionsByInstance}
+            modelLabel={triggerTitle}
+            selected={
+              selectedModel && activeEntry
+                ? dockedPickerModel(
+                    activeInstanceId,
+                    selectedModel.slug,
+                    props.instanceEntries,
+                    props.modelOptionsByInstance,
+                  )
+                : null
+            }
+            canPickPreview={props.selectedModels === undefined}
+            getModelDisabledReason={getModelDisabledReason}
+            onPick={handleInstanceModelChange}
+          />
         ) : (
-          picker
+          <ModelPickerContent {...pickerProps} />
         )}
         {props.selectedModels === undefined && !docked ? (
           <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} />

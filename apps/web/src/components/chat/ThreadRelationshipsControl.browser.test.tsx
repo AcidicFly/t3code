@@ -939,3 +939,113 @@ it("updates the lineage row icon, badge, and hover card when a delegated child s
     expect(popup?.querySelector('svg[viewBox="0 0 128 128"] image')).not.toBeNull();
   });
 });
+
+it("shows a running subagent as live, then calm once it settles", async () => {
+  setup();
+  using _timers = fakeTimers();
+  vi.setSystemTime(new Date("2026-11-23T12:12:04.000Z"));
+  const projection = makeThreadProjectionFixture();
+  const childId = ThreadId.make("play-side");
+  const instanceId = ProviderInstanceId.make("claudeAgent");
+  const title = "F3B fix pass 3 (play side)";
+  const rowName = /^F3B fix pass 3 \(play side\)/;
+  const startedAt = DateTime.makeUnsafe("2026-11-23T12:00:00.000Z");
+  state.providers.set(environmentId, [
+    {
+      instanceId,
+      driver: ProviderDriverKind.make("claudeAgent"),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [],
+      slashCommands: [],
+      skills: [],
+    },
+  ]);
+  const running = {
+    ...projection,
+    subagents: [
+      {
+        id: NodeId.make("agent"),
+        threadId: projection.thread.id,
+        runId: null,
+        parentNodeId: NodeId.make("parent"),
+        childThreadId: childId,
+        providerThreadId: null,
+        nativeTaskRef: null,
+        prompt: "Fix the play side",
+        title,
+        origin: "app_owned",
+        createdBy: "agent",
+        status: "running",
+        progress: "Running the play-side\n  tests again",
+        driver: ProviderDriverKind.make("claudeAgent"),
+        providerInstanceId: instanceId,
+        model: null,
+        result: null,
+        startedAt,
+        completedAt: null,
+        updatedAt: startedAt,
+      },
+    ],
+  } satisfies OrchestrationV2ThreadProjection;
+  state.projection = running;
+  state.relatedShells = [
+    makeThreadFixture({
+      id: childId,
+      title,
+      providerInstanceId: instanceId,
+      lineage: {
+        parentThreadId: projection.thread.id,
+        rootThreadId: projection.thread.id,
+        relationshipToParent: "subagent",
+      },
+    }).source,
+  ];
+  const panel = () => (
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={projection.thread.id}
+      showLineage
+      showSideChats={false}
+    />
+  );
+  await using screen = await render(panel());
+
+  // Assert synchronously: expect.element polls on timers this test fakes.
+  const live = screen.getByRole("button", { name: rowName });
+  const liveRow = live.element();
+  const ring = liveRow.querySelector<HTMLElement>(".lineage-live-ring");
+  expect(ring).not.toBeNull();
+  // The comet takes Claude's own colour.
+  expect(ring?.style.getPropertyValue("--lineage-live-accent")).toBe("#d97757");
+  // The ring replaces the status dot.
+  expect(liveRow.querySelector(".border-card")).toBeNull();
+  // The shimmer draws its copy from an attribute, so the title is in the DOM once.
+  expect(liveRow.querySelector(`[data-shimmer-text="${title}"]`)).not.toBeNull();
+  expect(liveRow.textContent?.split(title)).toHaveLength(2);
+  // The latest progress sits beneath the title on one line, and the elapsed time shows seconds.
+  expect(liveRow.textContent).toContain("Running the play-side tests again");
+  expect(liveRow.textContent).toContain("12m 04s");
+
+  state.projection = {
+    ...running,
+    subagents: running.subagents.map((agent) => ({
+      ...agent,
+      status: "completed",
+      completedAt: DateTime.makeUnsafe("2026-11-23T12:12:00.000Z"),
+    })),
+  } satisfies OrchestrationV2ThreadProjection;
+  await screen.rerender(panel());
+  await screen.getByRole("button", { name: /Previous agents/ }).click();
+  const settledRow = screen.getByRole("button", { name: rowName }).element();
+  expect(settledRow.querySelector(".lineage-live-ring")).toBeNull();
+  expect(settledRow.querySelector("[data-shimmer-text]")).toBeNull();
+  expect(settledRow.querySelector(".border-card.bg-success")).not.toBeNull();
+  expect(settledRow.textContent).not.toContain("Running the play-side tests again");
+  expect(settledRow.textContent).toContain("12m");
+  expect(settledRow.textContent).not.toContain("12m 00s");
+});
