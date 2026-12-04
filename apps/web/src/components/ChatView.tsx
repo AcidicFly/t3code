@@ -555,6 +555,36 @@ function createPromptHistoryReader(input: {
   };
 }
 
+// Built in its own hook so React Compiler caches the draft permissions element across ChatView renders.
+function useComposerContextTrailing(input: {
+  readonly isServerThread: boolean;
+  readonly environmentId: EnvironmentId;
+  readonly runtimeMode: RuntimeMode;
+  readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
+  readonly instanceId: ProviderInstanceId | undefined;
+  readonly multipleModelSelections: ReadonlyArray<ModelSelection> | null;
+  readonly providerStatuses: ReadonlyArray<ServerProvider>;
+  readonly cwd: string | null;
+  readonly onRuntimeModeChange: (mode: RuntimeMode) => void;
+}) {
+  const onRuntimeModeChangeStable = useStableCallback(input.onRuntimeModeChange);
+  if (input.isServerThread) return null;
+  return (
+    <ComposerContextPermissions
+      environmentId={input.environmentId}
+      runtimeMode={input.runtimeMode}
+      supportedRuntimeModes={draftSupportedRuntimeModes(
+        input.supportedRuntimeModes,
+        input.multipleModelSelections,
+        input.providerStatuses,
+      )}
+      instanceId={draftRuntimeModeLimitsInstance(input.instanceId, input.multipleModelSelections)}
+      cwd={input.cwd}
+      onRuntimeModeChange={onRuntimeModeChangeStable}
+    />
+  );
+}
+
 export default function ChatView(props: ChatViewProps) {
   const gt = useGT();
   const messages = useMessages();
@@ -3604,82 +3634,84 @@ export default function ChatView(props: ChatViewProps) {
     (folders: Parameters<ChatComposerHandle["addDroppedFolders"]>[0]) =>
       composerRef.current?.addDroppedFolders(folders),
   );
-  // Above the early return, where React Compiler can cache it for the side chat pane.
+  const setPendingServerThreadBranchStable = useStableCallback(setPendingServerThreadBranch);
+  // Above the early return, where React Compiler can cache them for the side chat pane and composer.
   const sideChatParentPanel = {
     hostRef: scopeThreadRef(environmentId, threadId),
     openToolDiff: onOpenToolDiffStable,
     runShellCommand: runSideChatShellCommandStable,
   };
+  // Wide composers hold the run context in their own controls row, beside the model, instead of
+  // a row of its own beneath the card. Cached above the early return so memo(ChatComposer) keeps
+  // its footerLeading prop stable across ChatView re-renders.
+  const inlineComposerContext = !isMobileViewport;
+  const contextEnvironmentId = activeThread?.environmentId;
+  const contextThreadId = activeThread?.id;
+  const contextProjectId = activeThread?.projectId;
+  const contextWorktreePath = activeThread?.worktreePath;
+  const contextEnvLocked = envLocked === true;
+  const contextStartFromOrigin = startFromOrigin === true;
+  const loadBalancingEnabled = loadBalancingSettings.loadBalancingEnabled;
+  const contextSupportedRuntimeModes = activeProviderStatus?.supportedRuntimeModes;
+  const contextProviderInstanceId = activeProviderStatus?.instanceId;
+  const composerContextTrailing = useComposerContextTrailing({
+    isServerThread,
+    environmentId,
+    runtimeMode,
+    supportedRuntimeModes: contextSupportedRuntimeModes,
+    instanceId: contextProviderInstanceId,
+    multipleModelSelections,
+    providerStatuses,
+    cwd: gitCwd,
+    onRuntimeModeChange: handleRuntimeModeChangeStable,
+  });
+  const composerContextStrip =
+    showComposerContextStrip &&
+    contextEnvironmentId !== undefined &&
+    contextThreadId !== undefined &&
+    contextProjectId !== undefined ? (
+      <BranchToolbar
+        inline={inlineComposerContext}
+        forceNewWorktree={multipleModelSelections !== null}
+        ref={branchToolbarRef}
+        environmentId={contextEnvironmentId}
+        threadId={contextThreadId}
+        projectId={contextProjectId}
+        worktreePath={contextWorktreePath ?? null}
+        isServerThread={isServerThread}
+        showGitControls={workspaceModesOffered}
+        showBranchControls={isGitRepo}
+        {...(routeKind === "draft" && draftId ? { draftId } : {})}
+        onEnvModeChange={onEnvModeChangeStable}
+        startFromOrigin={contextStartFromOrigin}
+        onStartFromOriginChange={onStartFromOriginChange}
+        envMode={envMode}
+        {...(canOverrideServerThreadEnvMode
+          ? {
+              activeThreadBranchOverride: activeThreadBranch,
+              onActiveThreadBranchOverrideChange: setPendingServerThreadBranchStable,
+            }
+          : {})}
+        envLocked={contextEnvLocked}
+        onComposerFocusRequest={scheduleComposerFocusStable}
+        {...(canCheckoutPullRequestIntoThread
+          ? { onCheckoutPullRequestRequest: openPullRequestDialogStable }
+          : {})}
+        {...(canChangeEnvironment ? { onEnvironmentChange: onEnvironmentChangeStable } : {})}
+        autoEnvironmentLabel={autoEnvironmentLabel}
+        onAutoEnvironment={
+          draftId && !contextEnvLocked && canAutoBalanceEnvironments && loadBalancingEnabled
+            ? onAutoEnvironmentStable
+            : undefined
+        }
+        availableEnvironments={logicalProjectEnvironments}
+        {...(composerContextTrailing !== null ? { trailing: composerContextTrailing } : {})}
+      />
+    ) : null;
 
   if (!activeThread) {
     return embedded ? null : <NoActiveThreadState />;
   }
-
-  // Wide composers hold the run context in their own controls row, beside the model, instead of
-  // a row of its own beneath the card.
-  const inlineComposerContext = !isMobileViewport;
-  const composerContextStrip = showComposerContextStrip ? (
-    <BranchToolbar
-      inline={inlineComposerContext}
-      forceNewWorktree={multipleModelSelections !== null}
-      ref={branchToolbarRef}
-      environmentId={activeThread.environmentId}
-      threadId={activeThread.id}
-      projectId={activeThread.projectId}
-      worktreePath={activeThread.worktreePath}
-      isServerThread={isServerThread}
-      showGitControls={workspaceModesOffered}
-      showBranchControls={isGitRepo}
-      {...(routeKind === "draft" && draftId ? { draftId } : {})}
-      onEnvModeChange={onEnvModeChangeStable}
-      startFromOrigin={startFromOrigin}
-      onStartFromOriginChange={onStartFromOriginChange}
-      envMode={envMode}
-      {...(canOverrideServerThreadEnvMode
-        ? {
-            activeThreadBranchOverride: activeThreadBranch,
-            onActiveThreadBranchOverrideChange: setPendingServerThreadBranch,
-          }
-        : {})}
-      envLocked={envLocked}
-      onComposerFocusRequest={scheduleComposerFocusStable}
-      {...(canCheckoutPullRequestIntoThread
-        ? { onCheckoutPullRequestRequest: openPullRequestDialogStable }
-        : {})}
-      {...(canChangeEnvironment ? { onEnvironmentChange: onEnvironmentChangeStable } : {})}
-      autoEnvironmentLabel={autoEnvironmentLabel}
-      onAutoEnvironment={
-        draftId &&
-        !envLocked &&
-        canAutoBalanceEnvironments &&
-        loadBalancingSettings.loadBalancingEnabled
-          ? onAutoEnvironmentStable
-          : undefined
-      }
-      availableEnvironments={logicalProjectEnvironments}
-      {...(isServerThread
-        ? {}
-        : {
-            trailing: (
-              <ComposerContextPermissions
-                environmentId={environmentId}
-                runtimeMode={runtimeMode}
-                supportedRuntimeModes={draftSupportedRuntimeModes(
-                  activeProviderStatus?.supportedRuntimeModes,
-                  multipleModelSelections,
-                  providerStatuses,
-                )}
-                instanceId={draftRuntimeModeLimitsInstance(
-                  activeProviderStatus?.instanceId,
-                  multipleModelSelections,
-                )}
-                cwd={gitCwd}
-                onRuntimeModeChange={handleRuntimeModeChangeStable}
-              />
-            ),
-          })}
-    />
-  ) : null;
 
   const rightPanelContent = activeThreadRef ? (
     <RightPanelSurfaceContent

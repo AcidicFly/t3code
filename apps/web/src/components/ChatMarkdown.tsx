@@ -216,7 +216,11 @@ import {
 import type { Element as HastElement } from "hast";
 import { matchInlineSkills } from "@t3tools/shared/inlineSkills";
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
-import { REFERENCE_DEFINITION_PATTERN, splitMarkdownBlocks } from "./chat/markdownStreamBlocks";
+import {
+  hasReferenceDefinition,
+  splitMarkdownBlocks,
+  splitMarkdownBlocksDetailed,
+} from "./chat/markdownStreamBlocks";
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./chat/MarkdownTable";
 import { MarkdownDetails } from "./chat/MarkdownDetails";
@@ -294,35 +298,25 @@ export interface ChatMarkdownContextReference {
 const EMPTY_MARKDOWN_SKILLS: ReadonlyArray<ServerProviderSkill> = [];
 const NO_EXTENSIONS: MarkdownExtensions = {};
 const shownStreamingIds = new Set<string>();
+interface FinishedStreamedEntry {
+  readonly blocks: ReadonlyArray<string>;
+  readonly text: string;
+  /**
+   * Tail after `text` through a confirmed irrevocable split-stopper (e.g. a completed heading
+   * with backticks or raw HTML); while the growing text keeps this prefix, rescanning is skipped.
+   */
+  readonly lockedTail: string | null;
+}
+
 // The finished blocks of each streaming reply's last split. Text can stop splitting partway
 // through a reply (raw HTML, a heading whose id needs the whole text, a "-" that may underline
 // the line above it), and rendering it whole then remounts every shown block, replaying its fade.
-const finishedStreamedBlocks = new Map<string, ReadonlyArray<string>>();
+const finishedStreamedBlocks = new Map<string, FinishedStreamedEntry>();
 const MAX_FINISHED_STREAMED_REPLIES = 16;
 
-/** Splits streamed text so no finished block is ever merged back; only the last block grows. */
-function streamedMarkdownBlocks(text: string, streamingId: string | undefined): string[] {
-  const blocks = splitMarkdownBlocks(text);
-  if (streamingId === undefined) return blocks ?? [text];
-  const finished = finishedStreamedBlocks.get(streamingId);
-  // Only when the text stops splitting: a split with fewer blocks is a real one, such as "2"
-  // becoming "2." and joining the list above, and its blocks still render in place. A link
-  // definition resolves references in the blocks above it, so that text renders whole.
-  if (finished && !blocks && !REFERENCE_DEFINITION_PATTERN.test(text)) {
-    const finishedText = finished.join("");
-    if (text.startsWith(finishedText)) {
-      // Most recently used, so the cap below never drops a reply that is still streaming.
-      finishedStreamedBlocks.delete(streamingId);
-      finishedStreamedBlocks.set(streamingId, finished);
-      // The rest may render a little differently until the reply ends and renders whole.
-      return [...finished, text.slice(finishedText.length)];
-    }
-  }
+function touchFinishedStreamedEntry(streamingId: string, entry: FinishedStreamedEntry) {
   finishedStreamedBlocks.delete(streamingId);
-  if (!blocks) return [text];
-  // A last block of only a number may yet join the block above it, so that cut isn't final.
-  const settled = blocks.slice(0, /^\d{1,9}$/u.test(blocks.at(-1)!.trim()) ? -2 : -1);
-  finishedStreamedBlocks.set(streamingId, settled);
+  finishedStreamedBlocks.set(streamingId, entry);
   // A reply that stopped streaming while unmounted never clears its own entry.
   if (finishedStreamedBlocks.size > MAX_FINISHED_STREAMED_REPLIES) {
     for (const oldest of finishedStreamedBlocks.keys()) {
@@ -330,7 +324,78 @@ function streamedMarkdownBlocks(text: string, streamingId: string | undefined): 
       break;
     }
   }
-  return blocks;
+}
+
+/** Splits streamed text so no finished block is ever merged back; only the last block grows. */
+function streamedMarkdownBlocks(text: string, streamingId: string | undefined): string[] {
+  if (streamingId === undefined) return splitMarkdownBlocks(text) ?? [text];
+  const finished = finishedStreamedBlocks.get(streamingId);
+  // Fast path: an irrevocable trigger already landed on this prefix, so skip rescanning unless a
+  // reference link definition arrived later (which resolves links in earlier blocks).
+  if (
+    finished !== undefined &&
+    finished.lockedTail !== null &&
+    text.startsWith(finished.text) &&
+    text.startsWith(finished.lockedTail, finished.text.length) &&
+    !hasReferenceDefinition(text)
+  ) {
+    touchFinishedStreamedEntry(streamingId, finished);
+    return [...finished.blocks, text.slice(finished.text.length)];
+  }
+  const split = splitMarkdownBlocksDetailed(text);
+  // Only when the text stops splitting: a split with fewer blocks is a real one, such as "2"
+  // becoming "2." and joining the list above, and its blocks still render in place. A link
+  // definition resolves references in the blocks above it, so that text renders whole.
+  if (
+    finished !== undefined &&
+    split.blocks === null &&
+    split.reason !== "reference" &&
+    !hasReferenceDefinition(text)
+  ) {
+    if (text.startsWith(finished.text)) {
+      const nextEntry =
+        split.reason === "permanent" && split.permanentUpTo !== null
+          ? {
+              blocks: finished.blocks,
+              text: finished.text,
+              lockedTail:
+                split.permanentUpTo > finished.text.length
+                  ? text.slice(finished.text.length, split.permanentUpTo)
+                  : "",
+            }
+          : finished;
+      // Most recently used, so the cap below never drops a reply that is still streaming.
+      touchFinishedStreamedEntry(streamingId, nextEntry);
+      // The rest may render a little differently until the reply ends and renders whole.
+      return [...finished.blocks, text.slice(finished.text.length)];
+    }
+  }
+  finishedStreamedBlocks.delete(streamingId);
+  if (split.blocks === null) return [text];
+  // A last block of only a number may yet join the block above it, so that cut isn't final.
+  const settledCount = Math.max(
+    0,
+    split.blocks.length - (/^\d{1,9}$/u.test(split.blocks.at(-1)!.trim()) ? 2 : 1),
+  );
+  // Reuse the cached prefix string while the same finished blocks remain at the front.
+  if (
+    finished !== undefined &&
+    finished.lockedTail === null &&
+    settledCount === finished.blocks.length &&
+    (settledCount === 0 ||
+      (split.blocks[settledCount - 1] === finished.blocks[settledCount - 1] &&
+        text.startsWith(finished.text)))
+  ) {
+    touchFinishedStreamedEntry(streamingId, finished);
+  } else {
+    const settled = split.blocks.slice(0, settledCount);
+    touchFinishedStreamedEntry(streamingId, {
+      blocks: settled,
+      text: settled.join(""),
+      lockedTail: null,
+    });
+  }
+  return split.blocks;
 }
 
 const ARTIFACT_TEMPLATE_ICON_BY_KIND = {

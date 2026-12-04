@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { type CSSProperties, memo } from "react";
 
 import type { WorkEntryIconName } from "./TimelineToolActivityIcon";
 
@@ -211,6 +211,7 @@ export function activityOrbScope(
  */
 const GLIDE_MS = 720;
 const GLIDE_STEPS = 40;
+// Matches the sampled spring in index.css (`.activity-orb --orb-glide-ease`) so handoffs agree.
 const GLIDE_SAMPLES = Array.from({ length: GLIDE_STEPS + 1 }, (_, index) => {
   if (index === GLIDE_STEPS) return 1;
   const t = index / GLIDE_STEPS;
@@ -222,7 +223,6 @@ const GLIDE_SAMPLES = Array.from({ length: GLIDE_STEPS + 1 }, (_, index) => {
     1 - decay * (Math.cos(damped * t) + ((damping * stiffness) / damped) * Math.sin(damped * t));
   return Math.round(value * 1000) / 1000;
 });
-const GLIDE_EASE = `linear(${GLIDE_SAMPLES.join(", ")})`;
 
 function glideProgress(elapsed: number) {
   const position = Math.min(1, Math.max(0, elapsed / GLIDE_MS)) * GLIDE_STEPS;
@@ -248,7 +248,7 @@ function cubicBezier([x1, y1, x2, y2]: Bezier) {
     let low = 0;
     let high = 1;
     let t = x;
-    for (let step = 0; step < 24; step++) {
+    for (let step = 0; step < 24; step += 1) {
       if (sampleX(t) < x) low = t;
       else high = t;
       t = (low + high) / 2;
@@ -343,7 +343,7 @@ const ORDERS = [
  */
 function startOrb(scope: string, mode: ActivityOrbMode, now: number): ShownOrb {
   const dance = DANCES[mode];
-  const starts = dance.dots.map((swing) => swingPose(dance, swing, 0));
+  const starts = DANCE_META[mode].starts;
   const last = lastShown.get(scope);
   if (!last || (last.endedAt !== null && now - last.endedAt > HANDOFF_MS)) {
     return {
@@ -353,9 +353,9 @@ function startOrb(scope: string, mode: ActivityOrbMode, now: number): ShownOrb {
       rest: 0,
       settleFrom: 0,
       glides: [
-        [-starts[0]![0], -starts[0]![1], 0],
-        [-starts[1]![0], -starts[1]![1], 0],
-        [-starts[2]![0], -starts[2]![1], 0],
+        [-starts[0][0], -starts[0][1], 0],
+        [-starts[1][0], -starts[1][1], 0],
+        [-starts[2][0], -starts[2][1], 0],
       ],
     };
   }
@@ -371,11 +371,17 @@ function startOrb(scope: string, mode: ActivityOrbMode, now: number): ShownOrb {
   let best: (typeof ORDERS)[number] = ORDERS[0];
   let bestCost = Infinity;
   for (const order of ORDERS) {
-    const cost = order.reduce<number>((sum, from, index) => {
-      const [x, y] = poses[from]!;
-      const [sx, sy] = starts[index]!;
-      return sum + (x - sx) ** 2 + (y - sy) ** 2;
-    }, 0);
+    const [o0, o1, o2] = order;
+    const [x0, y0] = poses[o0]!;
+    const [x1, y1] = poses[o1]!;
+    const [x2, y2] = poses[o2]!;
+    const cost =
+      (x0 - starts[0][0]) ** 2 +
+      (y0 - starts[0][1]) ** 2 +
+      (x1 - starts[1][0]) ** 2 +
+      (y1 - starts[1][1]) ** 2 +
+      (x2 - starts[2][0]) ** 2 +
+      (y2 - starts[2][1]) ** 2;
     if (cost < bestCost) {
       best = order;
       bestCost = cost;
@@ -383,7 +389,7 @@ function startOrb(scope: string, mode: ActivityOrbMode, now: number): ShownOrb {
   }
   const glide = (index: 0 | 1 | 2): Glide => {
     const [x, y, scale] = poses[best[index]]!;
-    const [sx, sy, sScale] = starts[index]!;
+    const [sx, sy, sScale] = starts[index];
     return [x - sx, y - sy, scale / sScale];
   };
   return {
@@ -400,7 +406,7 @@ function px(value: number) {
   return `${Math.round(value * 100) / 100}px`;
 }
 
-function swingStyle(dance: Dance, swing: Swing) {
+function swingStyle(dance: Dance, swing: Swing): CSSProperties {
   return {
     "--dot-ax": px(swing.from[0]),
     "--dot-ay": px(swing.from[1]),
@@ -412,12 +418,49 @@ function swingStyle(dance: Dance, swing: Swing) {
   } as CSSProperties;
 }
 
+interface DanceMeta {
+  readonly turning: "true" | undefined;
+  readonly containerStyle: CSSProperties;
+  readonly dotStyles: readonly [CSSProperties, CSSProperties, CSSProperties];
+  readonly starts: readonly [Pose, Pose, Pose];
+}
+
+// Precomputed once per mode so mounts and re-renders allocate no style objects or bezier solves.
+const DANCE_META = Object.fromEntries(
+  (Object.entries(DANCES) as Array<[ActivityOrbMode, Dance]>).map(([mode, dance]) => [
+    mode,
+    {
+      turning: dance.turnMs === null ? undefined : "true",
+      containerStyle: {
+        "--orb-swing-ms": `${dance.swingMs}ms`,
+        "--orb-swing-ease": `cubic-bezier(${dance.swingEase.join(", ")})`,
+        ...(dance.turnMs === null
+          ? {}
+          : {
+              "--orb-turn-ms": `${Math.abs(dance.turnMs)}ms`,
+              "--orb-turn": dance.turnMs < 0 ? "-360deg" : "360deg",
+            }),
+      } as CSSProperties,
+      dotStyles: [
+        swingStyle(dance, dance.dots[0]),
+        swingStyle(dance, dance.dots[1]),
+        swingStyle(dance, dance.dots[2]),
+      ] as const,
+      starts: [
+        swingPose(dance, dance.dots[0], 0),
+        swingPose(dance, dance.dots[1], 0),
+        swingPose(dance, dance.dots[2], 0),
+      ] as const,
+    } satisfies DanceMeta,
+  ]),
+) as Record<ActivityOrbMode, DanceMeta>;
+
 /**
  * The live row's icon while a model works, or while context is compacted. The dances run on the
  * compositor and pause wherever the row's `--visible-animation-state` pauses them. Give each
  * mode its own key, so a change of mode hands off like the next row does.
  */
-export function ActivityOrb({
+export const ActivityOrb = memo(function ActivityOrb({
   mode,
   scope,
 }: {
@@ -425,27 +468,14 @@ export function ActivityOrb({
   /** The timeline this orb belongs to, from `activityOrbScope`. */
   scope: string;
 }) {
-  const dance = DANCES[mode];
+  const meta = DANCE_META[mode];
   return (
     <span
       aria-hidden="true"
       className="activity-orb"
       data-orb-mode={mode}
-      data-orb-turning={dance.turnMs === null ? undefined : "true"}
-      style={
-        {
-          "--orb-swing-ms": `${dance.swingMs}ms`,
-          "--orb-swing-ease": `cubic-bezier(${dance.swingEase.join(", ")})`,
-          "--orb-glide-ms": `${GLIDE_MS}ms`,
-          "--orb-glide-ease": GLIDE_EASE,
-          ...(dance.turnMs === null
-            ? {}
-            : {
-                "--orb-turn-ms": `${Math.abs(dance.turnMs)}ms`,
-                "--orb-turn": dance.turnMs < 0 ? "-360deg" : "360deg",
-              }),
-        } as CSSProperties
-      }
+      data-orb-turning={meta.turning}
+      style={meta.containerStyle}
       // Closes over only mode and scope, so the compiler keeps one callback until they change: a
       // new one would rerun it on every render, handing the orb off to itself and skipping ahead.
       ref={(element) => {
@@ -453,13 +483,23 @@ export function ActivityOrb({
         // Set before the orb's first style, so its dots start where the last orb's were.
         const shown = startOrb(scope, mode, performance.now());
         element.style.setProperty("--orb-rest", `${shown.rest}deg`);
-        element.style.setProperty("--orb-settle-from", `${shown.settleFrom}deg`);
-        element.querySelectorAll<HTMLElement>(".activity-orb-glide").forEach((dot, index) => {
-          const [dx, dy, scale] = shown.glides[index]!;
-          dot.style.setProperty("--dot-gx", px(dx));
-          dot.style.setProperty("--dot-gy", px(dy));
-          dot.style.setProperty("--dot-gs", String(Math.round(scale * 1000) / 1000));
-        });
+        if (shown.settleFrom !== 0) {
+          element.style.setProperty("--orb-settle-from", `${shown.settleFrom}deg`);
+          element.dataset.orbSettling = "true";
+        } else {
+          delete element.dataset.orbSettling;
+        }
+        const dots = element.firstElementChild?.children;
+        if (dots) {
+          for (let index = 0; index < 3; index += 1) {
+            const dot = dots[index] as HTMLElement | undefined;
+            if (!dot) continue;
+            const [dx, dy, scale] = shown.glides[index]!;
+            dot.style.setProperty("--dot-gx", px(dx));
+            dot.style.setProperty("--dot-gy", px(dy));
+            dot.style.setProperty("--dot-gs", String(Math.round(scale * 1000) / 1000));
+          }
+        }
         lastShown.set(scope, shown);
         return () => {
           shown.endedAt = performance.now();
@@ -473,15 +513,22 @@ export function ActivityOrb({
       }}
     >
       <span className="activity-orb-turn">
-        {dance.dots.map((swing, index) => (
-          // oxlint-disable-next-line react/no-array-index-key -- the three dots never reorder
-          <span key={index} className="activity-orb-glide">
-            <span className="activity-orb-swing" style={swingStyle(dance, swing)}>
-              <span className="activity-orb-dot" />
-            </span>
+        <span className="activity-orb-glide">
+          <span className="activity-orb-swing" style={meta.dotStyles[0]}>
+            <span className="activity-orb-dot" />
           </span>
-        ))}
+        </span>
+        <span className="activity-orb-glide">
+          <span className="activity-orb-swing" style={meta.dotStyles[1]}>
+            <span className="activity-orb-dot" />
+          </span>
+        </span>
+        <span className="activity-orb-glide">
+          <span className="activity-orb-swing" style={meta.dotStyles[2]}>
+            <span className="activity-orb-dot" />
+          </span>
+        </span>
       </span>
     </span>
   );
-}
+});

@@ -308,25 +308,28 @@ export interface TraitsMenuContentProps {
 
 export type TraitsSelectionInput = TraitsMenuContentProps & TraitsPersistence;
 
-/** The model's traits with their shown values, and writers that persist a change. */
-export function useTraitsSelection({
-  provider,
-  instanceId,
-  models,
-  model,
-  promptUltrathink,
-  onPromptEdit,
-  modelOptions,
-  reportedModelSelection,
-  allowPromptInjectedEffort = true,
-  includePlanAgent,
-  triggerClassName: _triggerClassName,
-  ...persistence
-}: TraitsSelectionInput) {
+function buildTraitsSelection(
+  {
+    provider,
+    instanceId,
+    models,
+    model,
+    promptUltrathink,
+    onPromptEdit,
+    modelOptions,
+    reportedModelSelection,
+    allowPromptInjectedEffort = true,
+    includePlanAgent,
+    triggerClassName: _triggerClassName,
+    ...persistence
+  }: TraitsSelectionInput,
+  setProviderModelOptions: ReturnType<
+    typeof useComposerDraftStore.getState
+  >["setProviderModelOptions"],
+  resolve: MessageResolver,
+) {
   const modelSelection =
     instanceId && model ? { instanceId, model, options: modelOptions ?? [] } : null;
-  const setProviderModelOptions = useComposerDraftStore((store) => store.setProviderModelOptions);
-  const resolve = useMessages();
   const updateModelOptions = (nextOptions: ProviderOptions | undefined) => {
     if ("onModelOptionsChange" in persistence) {
       persistence.onModelOptionsChange(nextOptions);
@@ -382,6 +385,20 @@ export function useTraitsSelection({
       );
     },
   };
+}
+
+/** The model's traits with their shown values, and writers that persist a change. */
+export function useTraitsSelection(input: TraitsSelectionInput) {
+  const setProviderModelOptions = useComposerDraftStore((store) => store.setProviderModelOptions);
+  const resolve = useMessages();
+  return buildTraitsSelection(input, setProviderModelOptions, resolve);
+}
+
+/** Nullable variant so callers can keep a stable tree while skipping trait resolution for `null`. */
+export function useOptionalTraitsSelection(input: TraitsSelectionInput | null) {
+  const setProviderModelOptions = useComposerDraftStore((store) => store.setProviderModelOptions);
+  const resolve = useMessages();
+  return input ? buildTraitsSelection(input, setProviderModelOptions, resolve) : null;
 }
 
 export const ULTRATHINK_IN_BODY_NOTE = msg(

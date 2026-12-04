@@ -2798,18 +2798,66 @@ code {
    next. ActivityOrb.tsx sets each dance and models it to hand off. The dances pause offscreen
    through --visible-animation-state; the springs between them always finish. */
 .activity-orb {
+  --orb-glide-ms: 720ms;
+  --orb-glide-ease: linear(
+    0,
+    0.028,
+    0.101,
+    0.204,
+    0.322,
+    0.447,
+    0.568,
+    0.682,
+    0.783,
+    0.87,
+    0.941,
+    0.997,
+    1.038,
+    1.067,
+    1.085,
+    1.093,
+    1.095,
+    1.09,
+    1.083,
+    1.072,
+    1.061,
+    1.049,
+    1.038,
+    1.027,
+    1.018,
+    1.01,
+    1.004,
+    0.999,
+    0.995,
+    0.993,
+    0.992,
+    0.991,
+    0.991,
+    0.992,
+    0.992,
+    0.993,
+    0.995,
+    0.996,
+    0.997,
+    0.998,
+    1
+  );
   position: relative;
   display: block;
   flex-shrink: 0;
   width: 1rem;
   height: 1rem;
+  contain: layout style;
   color: color-mix(in oklab, var(--foreground) 85%, transparent);
 
   & > .activity-orb-turn {
     position: absolute;
     inset: 0;
     rotate: var(--orb-rest, 0deg);
-    animation: activity-orb-settle var(--orb-glide-ms) var(--orb-glide-ease) both;
+  }
+
+  &[data-orb-settling] > .activity-orb-turn {
+    animation: activity-orb-settle var(--orb-glide-ms) var(--orb-glide-ease) backwards;
   }
 
   &[data-orb-turning] > .activity-orb-turn {
@@ -2823,7 +2871,7 @@ code {
     left: calc(50% - 1.5px);
     width: 3px;
     height: 3px;
-    animation: activity-orb-glide var(--orb-glide-ms) var(--orb-glide-ease) both;
+    animation: activity-orb-glide var(--orb-glide-ms) var(--orb-glide-ease) backwards;
   }
 
   & .activity-orb-swing,
@@ -2844,7 +2892,7 @@ code {
     border-radius: 9999px;
     background: currentColor;
     box-shadow: 0 0 3px color-mix(in oklab, currentColor 45%, transparent);
-    animation: activity-orb-grow var(--orb-glide-ms) var(--orb-glide-ease) both;
+    animation: activity-orb-grow var(--orb-glide-ms) var(--orb-glide-ease) backwards;
   }
 }
 
@@ -2898,6 +2946,8 @@ code {
 
 @media (prefers-reduced-motion: reduce) {
   .activity-orb > .activity-orb-turn,
+  .activity-orb[data-orb-settling] > .activity-orb-turn,
+  .activity-orb[data-orb-turning] > .activity-orb-turn,
   .activity-orb .activity-orb-glide,
   .activity-orb .activity-orb-swing,
   .activity-orb .activity-orb-dot {
@@ -3057,18 +3107,32 @@ code {
   }
 }
 
-/* Outside a watched line the roll still plays: it is one short move, and digits must not hide. */
+/* Outside a watched line the roll still plays: it is one short move, and digits must not hide.
+   Two identical keyframes let reused digit spans restart their roll in place without reflow. */
 .tick-roll > [data-roll] {
   display: inline-block;
-  animation: tick-roll 360ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+  animation: tick-roll-a 360ms cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards;
   animation-play-state: var(--visible-animation-state, running);
+}
 
-  @media (prefers-reduced-motion: reduce) {
+.tick-roll > [data-roll="b"] {
+  animation-name: tick-roll-b;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tick-roll > [data-roll] {
     animation: none;
   }
 }
 
-@keyframes tick-roll {
+@keyframes tick-roll-a {
+  from {
+    opacity: 0;
+    translate: 0 0.5em;
+  }
+}
+
+@keyframes tick-roll-b {
   from {
     opacity: 0;
     translate: 0 0.5em;

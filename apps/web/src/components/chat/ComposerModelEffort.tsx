@@ -17,9 +17,9 @@ import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide
 import {
   type KeyboardEvent,
   type ReactNode,
-  type RefObject,
   use,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
 } from "react";
@@ -50,6 +50,7 @@ import {
   type PromptUltrathink,
   type TraitsSelectionInput,
   ULTRATHINK_IN_BODY_NOTE,
+  useOptionalTraitsSelection,
   useTraitsSelection,
 } from "./TraitsPicker";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -343,14 +344,15 @@ type PendingPreviewChange = {
 const PENDING_PREVIEW_CHANGE_MS = 1000;
 
 function EffortLevels(props: {
-  traits: TraitsSelectionInput;
+  provider: TraitsSelectionInput["provider"];
+  selection: TraitsSelection;
+  controls: ReturnType<typeof columnControls>;
   /** Set while the column previews a model: a change picks that model first, then applies. */
   onPreviewChange?: ((change: PreviewChange) => void) | undefined;
   /** The previewed model cannot be picked from here, so its controls only show its settings. */
   readOnly?: boolean;
 }) {
-  const selection = useTraitsSelection(props.traits);
-  const onPreviewChange = props.onPreviewChange;
+  const { selection, onPreviewChange } = props;
   const traits: TraitsSelection = onPreviewChange
     ? {
         ...selection,
@@ -360,7 +362,7 @@ function EffortLevels(props: {
       }
     : selection;
   const readOnly = props.readOnly === true;
-  const { effort, others } = columnControls(traits.selectDescriptors, traits.booleanDescriptors);
+  const { effort, others } = props.controls;
   if (traits.modelIsUnavailable) {
     return (
       <>
@@ -388,7 +390,7 @@ function EffortLevels(props: {
           traits={traits}
           locked={locked}
           disabled={locked || readOnly}
-          accent={providerLogoColor(props.traits.provider)}
+          accent={providerLogoColor(props.provider)}
         />
       ) : null}
       {others.length > 0 ? (
@@ -633,27 +635,23 @@ function NoEffortRow() {
 
 /**
  * Applies a change made on a previewed model once the pick that selected the model reaches the
- * column. The pick goes through the composer, which may refuse it, so the change waits for the
- * selected traits to name that model instead of writing to a model that was never picked.
+ * column. Mounted only while a preview change is in flight, so normal browsing runs no extra
+ * trait resolution or effect.
  */
 function PendingPreviewChangeApplier(props: {
   traits: TraitsSelectionInput;
-  pendingRef: RefObject<PendingPreviewChange | null>;
+  pending: PendingPreviewChange;
+  onResolved: (pending: PendingPreviewChange) => void;
 }) {
   const traits = useTraitsSelection(props.traits);
   const { instanceId, model } = props.traits;
-  const { pendingRef } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands a change made on a previewed model to the composer's draft store after the pick that selected the model has rendered here; the composer owns that pick, so no one handler sees both
-  useEffect(() => {
-    const pending = pendingRef.current;
-    if (pending === null) return;
-    if (Date.now() - pending.at > PENDING_PREVIEW_CHANGE_MS) {
-      pendingRef.current = null;
-      return;
-    }
-    if (pending.instanceId !== instanceId || pending.model !== model) return;
-    pendingRef.current = null;
-    const { change } = pending;
+  const { pending, onResolved } = props;
+  // Consume each pending object synchronously so StrictMode effect replay cannot double-write it.
+  const consumedRef = useRef<PendingPreviewChange | null>(null);
+  const resolvePending = useEffectEvent((resolved: PendingPreviewChange) => onResolved(resolved));
+  const applyChange = useEffectEvent((resolved: PendingPreviewChange) => {
+    onResolved(resolved);
+    const { change } = resolved;
     if (change.kind === "boolean") {
       const descriptor = traits.booleanDescriptors.find((candidate) => candidate.id === change.id);
       if (descriptor && (descriptor.currentValue === true) !== change.value) {
@@ -666,8 +664,30 @@ function PendingPreviewChangeApplier(props: {
       traits.changeSelect(descriptor, change.value);
     }
   });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands a change made on a previewed model to the composer's draft store after the pick that selected the model has rendered here; the composer owns that pick, so no one handler sees both
+  useEffect(() => {
+    if (consumedRef.current === pending) return;
+    const remaining = PENDING_PREVIEW_CHANGE_MS - (Date.now() - pending.at);
+    if (remaining <= 0) {
+      consumedRef.current = pending;
+      resolvePending(pending);
+      return;
+    }
+    if (pending.instanceId !== instanceId || pending.model !== model) {
+      const timer = window.setTimeout(() => {
+        if (consumedRef.current === pending) return;
+        consumedRef.current = pending;
+        resolvePending(pending);
+      }, remaining);
+      return () => window.clearTimeout(timer);
+    }
+    consumedRef.current = pending;
+    applyChange(pending);
+  }, [instanceId, model, pending]);
   return null;
 }
+
+const NOOP_MODEL_OPTIONS_CHANGE = () => {};
 
 /**
  * The traits a previewed model would be picked with: the options remembered for it, else its
@@ -688,7 +708,7 @@ function previewTraitsInput(
     modelOptions: withImplicitFastModeDefault(caps, remembered),
     ...(promptUltrathink ? { promptUltrathink } : {}),
     // Never called: the column sends a preview's changes through the pick instead.
-    onModelOptionsChange: () => {},
+    onModelOptionsChange: NOOP_MODEL_OPTIONS_CHANGE,
   };
 }
 
@@ -699,13 +719,12 @@ function previewTraitsInput(
  */
 export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | null }) {
   const gt = useGT();
-  const messages = useMessages();
   const picker = use(DockedPickerContext);
   const { preview, selectPreview } = picker;
   const remembered = useComposerDraftStore((store) =>
     preview ? store.stickyOptionsByModelByProvider[preview.instanceId]?.[preview.slug] : undefined,
   );
-  const pendingRef = useRef<PendingPreviewChange | null>(null);
+  const [pendingChange, setPendingChange] = useState<PendingPreviewChange | null>(null);
   const previewTraits = preview
     ? previewTraitsInput(preview, remembered, props.traits?.promptUltrathink)
     : null;
@@ -717,23 +736,28 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
       ? (change: PreviewChange) => {
           const picked = selectPreview();
           if (picked === null) return;
-          pendingRef.current = {
+          setPendingChange({
             instanceId: preview.instanceId,
             model: picked,
             change,
             at: Date.now(),
-          };
+          });
         }
       : undefined;
-  const visibility = traits ? getTraitsSectionVisibility({ ...traits, resolve: messages }) : null;
-  const controls =
-    traits && visibility
-      ? columnControls(visibility.selectDescriptors, visibility.booleanDescriptors)
-      : null;
+  const selection = useOptionalTraitsSelection(traits);
+  const controls = selection
+    ? columnControls(selection.selectDescriptors, selection.booleanDescriptors)
+    : null;
   return (
     <>
-      {props.traits ? (
-        <PendingPreviewChangeApplier traits={props.traits} pendingRef={pendingRef} />
+      {props.traits && pendingChange ? (
+        <PendingPreviewChangeApplier
+          traits={props.traits}
+          pending={pendingChange}
+          onResolved={(resolved) =>
+            setPendingChange((current) => (current === resolved ? null : current))
+          }
+        />
       ) : null}
       {/* Matches the search row's box, so one rule runs across the top of the popup. */}
       <div className="shrink-0 px-3 pt-2.5">
@@ -760,16 +784,20 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
         onKeyDownCapture={moveBetweenRows}
       >
         {/* Unkeyed, so the slider stays mounted and its knob glides to the next model's level. */}
-        {traits ? (
+        {traits && selection && controls ? (
           <EffortLevels
-            traits={traits}
+            provider={traits.provider}
+            selection={selection}
+            controls={controls}
             onPreviewChange={onPreviewChange}
             readOnly={preview !== null && !canPickPreview}
           />
         ) : (
           <NoEffortRow />
         )}
-        {picker.shown && traits ? <ModelPaneDetails model={picker.shown} traits={traits} /> : null}
+        {picker.shown && selection ? (
+          <ModelPaneDetails model={picker.shown} descriptors={selection.descriptors} />
+        ) : null}
       </div>
     </>
   );

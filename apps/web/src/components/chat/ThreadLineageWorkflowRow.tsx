@@ -17,6 +17,7 @@ import { isLiveLineageStatus, ThreadRelationshipIcon } from "./ThreadRelationshi
 import { ThreadLineageRowTitle } from "./ThreadLineageRowTitle";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { cn } from "../../lib/utils";
+import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { CollapsibleSectionHeader, SectionHeaderStatus } from "../ui/collapsible-section-header";
 import { Tooltip, TooltipTrigger } from "../ui/tooltip";
@@ -83,8 +84,9 @@ function WorkflowMemberRow({
   const trigger = useSideThreadTrigger();
   const threadId = member.childThreadId;
   const canOpen = threadId !== null;
+  const live = isLiveLineageStatus(member.status);
   return (
-    <li>
+    <li ref={live ? observeVisibleAnimation : undefined}>
       <Tooltip>
         <TooltipTrigger
           delay={200}
@@ -102,12 +104,14 @@ function WorkflowMemberRow({
             provider={provider}
             providerEntries={providerEntries}
             status={member.status}
+            observeVisibility={false}
           />
           {/* A member's progress is its prompt, not live news, so it stays in the hover card. */}
           <ThreadLineageRowTitle
             title={member.title}
-            live={isLiveLineageStatus(member.status)}
+            live={live}
             variant="member"
+            observeVisibility={false}
           />
           <span className="sr-only">{member.status}</span>
           {member.startedAt ? (
@@ -140,6 +144,7 @@ function WorkflowMemberRow({
 export function ThreadLineageWorkflowRow({
   group,
   header,
+  headerLive,
   providerInstanceId,
   provider,
   providers,
@@ -152,6 +157,7 @@ export function ThreadLineageWorkflowRow({
 }: {
   readonly group: SubagentWorkflowGroup;
   readonly header: ReactNode;
+  readonly headerLive: boolean;
   readonly providerInstanceId: ProviderInstanceId;
   readonly provider: ServerProvider | undefined;
   readonly providers: ReadonlyArray<ServerProvider> | undefined;
@@ -170,7 +176,10 @@ export function ThreadLineageWorkflowRow({
   const phases = group.phases.filter((phase) => phase.members.length > 0);
   return (
     <li className="group" data-workflow-expanded={expanded ? "" : undefined}>
-      <div className={cn("relative", THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS)}>
+      <div
+        ref={headerLive ? observeVisibleAnimation : undefined}
+        className={cn("relative", THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS)}
+      >
         {header}
         {onStop ? (
           <div className="pointer-events-none absolute right-9 top-1/2 -translate-y-1/2 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">

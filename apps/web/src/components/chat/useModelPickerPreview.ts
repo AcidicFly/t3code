@@ -19,7 +19,7 @@ export type ModelPickerPreviewEvent =
   | {
       readonly kind: "tab";
       readonly tab: ProviderInstanceId | "favorites";
-      /** The tab's models in list order, skipping ones that cannot be picked. */
+      /** Pickable models in list order when `selectedKey` is null; may be empty otherwise. */
       readonly modelKeys: ReadonlyArray<string>;
       /** The selected model's key when the tab lists it. */
       readonly selectedKey: string | null;

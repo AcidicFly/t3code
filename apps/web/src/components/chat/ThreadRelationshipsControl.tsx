@@ -103,6 +103,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { Spinner } from "../ui/spinner";
 import { cn } from "~/lib/utils";
+import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import {
   THREAD_DETAILS_PANEL_CHEVRON_CLASS,
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -384,6 +385,7 @@ function RemoteSubagentRow(props: {
   const trigger = useSideThreadTrigger();
   return (
     <li
+      ref={live ? observeVisibleAnimation : undefined}
       className={cn(
         "group relative flex items-center rounded-lg",
         activity === null ? "h-8" : "min-h-8",
@@ -409,8 +411,14 @@ function RemoteSubagentRow(props: {
             anyInstanceBadge={props.anyInstanceBadge}
             fallbackIcon={BotIcon}
             status={status}
+            observeVisibility={false}
           />
-          <ThreadLineageRowTitle title={title} live={live} activity={activity} />
+          <ThreadLineageRowTitle
+            title={title}
+            live={live}
+            activity={activity}
+            observeVisibility={false}
+          />
           <span
             className={`flex max-w-1/2 shrink-0 gap-1 text-2xs ${failed ? "text-destructive" : "text-muted-foreground"}`}
           >
@@ -897,6 +905,11 @@ export function ThreadRelationshipsPanel(props: {
       : isHiddenRelation(mergeTargetThreadId)
         ? null
         : (graph.nodes.get(mergeTargetThreadId)?.thread?.title ?? null);
+  const anyInstanceBadge = hasInstanceBadge(providerEntries);
+  const providerByInstanceId = new Map(
+    (providers ?? []).map((entry) => [entry.instanceId, entry] as const),
+  );
+  const projectById = new Map(projects.map((project) => [project.id, project] as const));
 
   const renderRelationshipRow = ({ threadId, edge }: ThreadRelationshipWalkRow) => {
     const node = graph.nodes.get(threadId);
@@ -953,7 +966,8 @@ export function ThreadRelationshipsPanel(props: {
     const childSelection = agent?.origin === "app_owned" ? childThread?.modelSelection : undefined;
     const providerInstanceId =
       childSelection?.instanceId ?? agent?.providerInstanceId ?? childThread?.providerInstanceId;
-    const provider = providers?.find((entry) => entry.instanceId === providerInstanceId);
+    const provider =
+      providerInstanceId === undefined ? undefined : providerByInstanceId.get(providerInstanceId);
     const providerDriver = provider?.driver ?? agent?.driver;
     const canStopWorkflow =
       canOperateWorkflow &&
@@ -963,7 +977,8 @@ export function ThreadRelationshipsPanel(props: {
     const trailingVisibilityClass = (workflowGroup ? canStopWorkflow : canStop)
       ? "group-hover:opacity-0 group-focus-within:opacity-0 pointer-coarse:opacity-0 [@media(hover:none)]:opacity-0"
       : "";
-    const project = projects.find((project) => project.id === childThread?.projectId);
+    const project =
+      childThread?.projectId === undefined ? undefined : projectById.get(childThread.projectId);
     const isSideChat = node?.thread?.lineage.sideChat === true && !isParent;
     const hint = relationshipHint(edge, props.threadId, isSideChat, m);
     const openProps =
@@ -999,10 +1014,17 @@ export function ThreadRelationshipsPanel(props: {
           driver={isSubagent && !isParent ? providerDriver : undefined}
           provider={provider}
           providerEntries={providerEntries}
+          anyInstanceBadge={anyInstanceBadge}
           fallbackIcon={RelationshipIcon}
           status={rowStatus}
+          observeVisibility={false}
         />
-        <ThreadLineageRowTitle title={threadTitle} live={live} activity={activity} />
+        <ThreadLineageRowTitle
+          title={threadTitle}
+          live={live}
+          activity={activity}
+          observeVisibility={false}
+        />
         {agent ? null : (
           <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
         )}
@@ -1062,12 +1084,14 @@ export function ThreadRelationshipsPanel(props: {
           stopping={stoppingId === agent.id}
           stopDisabled={stoppingId !== null}
           header={relationshipLink}
+          headerLive={live}
         />
       );
     }
     return (
       <li
         key={threadId}
+        ref={live ? observeVisibleAnimation : undefined}
         className={cn(
           "group relative flex items-center rounded-lg",
           activity === null ? "h-8" : "min-h-8",
@@ -1214,7 +1238,7 @@ export function ThreadRelationshipsPanel(props: {
               <DelegatedFromRow
                 delegatedFrom={delegatedFrom}
                 fallbackLabel={currentThread?.linkOrigin?.label}
-                anyInstanceBadge={hasInstanceBadge(providerEntries)}
+                anyInstanceBadge={anyInstanceBadge}
               />
             </ThreadLineageRowList>
           )}
@@ -1239,7 +1263,7 @@ export function ThreadRelationshipsPanel(props: {
                       provider={providersByEnvironment
                         .get(row.remote.remoteChild.environmentId)
                         ?.find((entry) => entry.instanceId === row.remote.providerInstanceId)}
-                      anyInstanceBadge={hasInstanceBadge(providerEntries)}
+                      anyInstanceBadge={anyInstanceBadge}
                     />
                   ) : (
                     renderRelationshipRow(row)

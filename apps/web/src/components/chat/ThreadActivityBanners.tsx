@@ -26,7 +26,7 @@ import {
   TerminalIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { Fragment } from "react";
+import { Fragment, memo } from "react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { tickRollingText } from "~/lib/tickRollingText";
 import { tickTextContent } from "~/lib/tickTextContent";
@@ -196,6 +196,25 @@ export function runStopNowItem(input: {
   };
 }
 
+// Keeps the rolling timer ref stable across parent re-renders so streaming never resets it.
+const RollingElapsedDuration = memo(function RollingElapsedDuration({
+  startedAtMs,
+  resolve = m,
+}: {
+  startedAtMs: number;
+  resolve?: MessageResolver;
+}) {
+  return (
+    <span
+      ref={tickRollingText(
+        (nowMs) => formatDuration(Math.max(1_000, nowMs - startedAtMs), resolve),
+        true,
+      )}
+      className="tabular-nums"
+    />
+  );
+});
+
 /** Background commands and subagents, for the end of the timeline. */
 export function backgroundWorkNowItem(
   input: {
@@ -291,13 +310,7 @@ export function backgroundWorkNowItem(
     actions: (
       <>
         {startedAtMs === null ? null : (
-          <span
-            ref={tickRollingText(
-              (nowMs) => formatDuration(Math.max(1_000, nowMs - startedAtMs), m),
-              true,
-            )}
-            className="tabular-nums"
-          />
+          <RollingElapsedDuration startedAtMs={startedAtMs} resolve={resolve} />
         )}
         <BackgroundWorkDetails
           environmentId={input.environmentId}

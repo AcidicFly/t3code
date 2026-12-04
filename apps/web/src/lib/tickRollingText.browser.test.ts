@@ -23,15 +23,27 @@ it("rolls only the characters a tick changes and reads the whole text once", () 
   expect(shown.textContent).toBe("58s");
   // The first text is just written; nothing rolls in on mount.
   expect(rolled(node)).toEqual([]);
+  const initialSpans = Array.from(shown.children);
 
   vi.advanceTimersByTime(1_000);
   expect(spoken.textContent).toBe("59s");
   expect(shown.textContent).toBe("59s");
   expect(rolled(node)).toEqual(["9"]);
+  // Spans are updated in place instead of recreating the whole character strip every tick.
+  expect(shown.children).toHaveLength(initialSpans.length);
+  for (const [index, span] of initialSpans.entries()) {
+    expect(shown.children[index]).toBe(span);
+  }
+  const firstRoll = (initialSpans[1] as HTMLElement).dataset.roll;
 
   vi.advanceTimersByTime(1_000);
   expect(spoken.textContent).toBe("60s");
   expect(rolled(node)).toEqual(["6", "0"]);
+  expect(shown.children).toHaveLength(initialSpans.length);
+  for (const [index, span] of initialSpans.entries()) {
+    expect(shown.children[index]).toBe(span);
+  }
+  expect((initialSpans[1] as HTMLElement).dataset.roll).not.toBe(firstRoll);
 
   cleanup.dispose();
   vi.advanceTimersByTime(1_000);
@@ -45,9 +57,15 @@ it("keeps the seconds matched when a unit appears in front, and never rolls a sp
   const node = document.createElement("span");
   using cleanup = new DisposableStack();
   cleanup.defer(tickRollingText(() => texts.shift() ?? "1m 9s", true)(node) ?? (() => undefined));
+  const shown = node.querySelector<HTMLElement>('[aria-hidden="true"]')!;
+  const tailSpans = Array.from(shown.children);
 
   vi.advanceTimersByTime(1_000);
   expect(node.querySelector(".sr-only")!.textContent).toBe("1m 9s");
-  // "9s" still ends the text, so only the new minute rolls in.
+  // "9s" still ends the text, so only the new minute rolls in and the trailing spans stay put.
   expect(rolled(node)).toEqual(["1", "m"]);
+  const trailingStart = shown.children.length - tailSpans.length;
+  for (const [index, span] of tailSpans.entries()) {
+    expect(shown.children[trailingStart + index]).toBe(span);
+  }
 });

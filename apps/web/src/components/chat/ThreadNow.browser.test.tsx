@@ -79,6 +79,12 @@ it("brings background work to life without doubling its text or controls", async
   expect(shown!.getAttribute("aria-hidden")).toBe("true");
   expect(shown!.textContent).toBe(spoken!.textContent);
 
+  // Re-rendering the banner with the same start time keeps the rolling timer DOM mounted.
+  await screen.rerender(
+    <ThreadNow attention={null} goal={null} work={work([devServer], onStop)} />,
+  );
+  expect(line.querySelector(".tabular-nums")!.children[1]).toBe(shown);
+
   await screen.getByRole("button", { name: "Stop", exact: true }).click();
   expect(onStop).toHaveBeenCalledOnce();
   await screen.getByRole("button", { name: "Details", exact: true }).click();

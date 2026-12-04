@@ -5,8 +5,8 @@ import {
   type ServerProviderModel,
 } from "@t3tools/contracts";
 import { createModelCapabilities } from "@t3tools/shared/model";
-import { useState } from "react";
-import { expect, it } from "vite-plus/test";
+import { StrictMode, useState } from "react";
+import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -14,6 +14,7 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ComposerEffortColumn, describeComposerEffort } from "./ComposerModelEffort";
+import { EffortSlider } from "./EffortSlider";
 import { modelPickerModelKey } from "./modelPickerKeys";
 import { DockedPickerContext, type DockedPickerModel } from "./ProviderModelPicker";
 import type { TraitsSelectionInput } from "./TraitsPicker";
@@ -238,7 +239,7 @@ function pickerModel(slug: string, name: string): DockedPickerModel {
 }
 
 /** The column as the docked picker hosts it, previewing Beta while Alpha is selected. */
-function PreviewingColumn(props: { pickable: boolean }) {
+function PreviewingColumn(props: { pickable: boolean; onOptionsWrite?: (model: string) => void }) {
   const [model, setModel] = useState("alpha");
   const [options, setOptions] = useState<
     Readonly<Record<string, ReadonlyArray<ProviderOptionSelection>>>
@@ -249,7 +250,10 @@ function PreviewingColumn(props: { pickable: boolean }) {
     models: pickerModels,
     model,
     modelOptions: options[model] ?? [],
-    onModelOptionsChange: (next) => setOptions((current) => ({ ...current, [model]: next ?? [] })),
+    onModelOptionsChange: (next) => {
+      props.onOptionsWrite?.(model);
+      setOptions((current) => ({ ...current, [model]: next ?? [] }));
+    },
   };
   const selected = pickerModel(model, model === "beta" ? "Beta" : "Alpha");
   const preview = model === "beta" ? null : pickerModel("beta", "Beta");
@@ -303,4 +307,61 @@ it("keeps a preview it cannot pick from changing anything", async () => {
   await using screen = await render(<PreviewingColumn pickable={false} />, { router: false }); // no routes involved
   await expect.element(screen.getByRole("radio", { name: "Max" })).toBeDisabled();
   await expect.element(screen.getByRole("status")).toHaveTextContent("alpha: default");
+});
+
+it("writes a previewed effort change only once under StrictMode", async () => {
+  const onOptionsWrite = vi.fn();
+  await using screen = await render(
+    <StrictMode>
+      <PreviewingColumn pickable onOptionsWrite={onOptionsWrite} />
+    </StrictMode>,
+    { router: false }, // no routes involved
+  );
+  await userEvent.click(screen.getByRole("radio", { name: "Max" }));
+  await expect.element(screen.getByRole("status")).toHaveTextContent("beta: max");
+  expect(onOptionsWrite).toHaveBeenCalledTimes(1);
+});
+
+it("remeasures EffortSlider on release when the track moves mid-drag", async () => {
+  const onPick = vi.fn();
+  const slider = (offsetPx: number) => (
+    <div style={{ marginLeft: `${offsetPx}px`, width: "208px" }}>
+      <EffortSlider
+        label="Reasoning"
+        stops={[
+          { id: "low", label: "Low" },
+          { id: "medium", label: "Medium" },
+          { id: "high", label: "High" },
+        ]}
+        value="low"
+        accent={null}
+        onPick={onPick}
+      />
+    </div>
+  );
+  await using screen = await render(slider(0), { router: false }); // no routes involved
+  const track = screen.getByRole("radiogroup", { name: "Reasoning" }).element();
+  const initial = track.getBoundingClientRect();
+  track.dispatchEvent(
+    new PointerEvent("pointerdown", {
+      bubbles: true,
+      button: 0,
+      pointerId: 1,
+      clientX: initial.left + initial.height / 2,
+      clientY: initial.top + initial.height / 2,
+    }),
+  );
+  await screen.rerender(slider(90));
+  const moved = track.getBoundingClientRect();
+  track.dispatchEvent(
+    new PointerEvent("pointerup", {
+      bubbles: true,
+      button: 0,
+      pointerId: 1,
+      clientX: moved.left + moved.width / 2,
+      clientY: moved.top + moved.height / 2,
+    }),
+  );
+  expect(onPick).toHaveBeenCalledTimes(1);
+  expect(onPick).toHaveBeenCalledWith("medium");
 });

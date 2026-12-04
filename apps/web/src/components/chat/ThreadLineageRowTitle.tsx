@@ -33,12 +33,15 @@ export function ThreadLineageRowTitle({
   live,
   activity = null,
   variant = "row",
+  observeVisibility = true,
 }: {
   title: string;
   live: boolean;
   /** The agent's latest progress, from `lineageActivityLine`; shown only while it runs. */
   activity?: string | null;
   variant?: "row" | "member";
+  /** False when an ancestor row already observes visibility and provides `--visible-animation-state`. */
+  observeVisibility?: boolean;
 }) {
   const titleElement = (
     <span
@@ -54,7 +57,10 @@ export function ThreadLineageRowTitle({
   return (
     <span className="min-w-0 flex-1">
       {live ? (
-        <span ref={observeVisibleAnimation} className="relative block overflow-hidden">
+        <span
+          ref={observeVisibility ? observeVisibleAnimation : undefined}
+          className="relative block overflow-hidden"
+        >
           {titleElement}
           {/* The shimmer's copy is drawn from an attribute, so the title isn't in the DOM twice. */}
           <ActivityShimmerOverlay

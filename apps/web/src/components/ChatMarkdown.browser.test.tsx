@@ -426,6 +426,20 @@ it("resolves references in shown blocks once their definition streams in", async
     .toHaveAttribute("href", "https://example.com/guide");
 });
 
+it("resolves references in shown blocks when a CRLF definition streams in", async () => {
+  setup();
+  let text = "See [guide].\n\nNext.";
+  const message = () => (
+    <ChatMarkdown cwd="/tmp/project" text={text} isStreaming streamingId="late crlf definition" />
+  );
+  await using screen = await render(message());
+  text += "\r\n\r\n[guide]: https://example.org";
+  await screen.rerender(message());
+  await expect
+    .element(screen.getByRole("link", { name: "guide" }))
+    .toHaveAttribute("href", "https://example.org");
+});
+
 it("reuses the parse of a remounted message that has stable extensions", async () => {
   setup();
   const extensions = { userMessage: true };

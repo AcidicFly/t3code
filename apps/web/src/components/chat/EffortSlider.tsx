@@ -1,6 +1,6 @@
 import { useGT } from "gt-react";
 import { RotateCcwIcon } from "lucide-react";
-import { type CSSProperties, type PointerEvent, useRef, useState } from "react";
+import { type CSSProperties, memo, type PointerEvent, useEffect, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -35,12 +35,36 @@ const SQUISH_SPRING = [
   1.006, 0.986, 0.973, 0.968, 0.969, 0.973, 0.979, 0.986, 0.993, 0.998, 1.002, 1.004, 1.006, 1.006,
   1.005, 1.004, 1.003, 1.002, 1.001, 1, 0.999, 1,
 ];
-const easing = (samples: ReadonlyArray<number>) => `linear(${samples.join(", ")})`;
+const KNOB_SPRING_EASE = `linear(${KNOB_SPRING.join(", ")})`;
+const FILL_SPRING_EASE = `linear(${FILL_SPRING.join(", ")})`;
+const SQUISH_SPRING_EASE = `linear(${SQUISH_SPRING.join(", ")})`;
+const KNOB_SPRING_STYLE: CSSProperties = { transitionTimingFunction: KNOB_SPRING_EASE };
+const SQUISH_SPRING_STYLE: CSSProperties = { transitionTimingFunction: SQUISH_SPRING_EASE };
+const FILL_TRACK_STYLE: CSSProperties = {
+  translate: "calc((100cqw - var(--effort-knob)) * (var(--effort-t) - 1)) 0",
+  // Brightest under the knob, thinning toward the start like a trail.
+  backgroundImage:
+    "linear-gradient(to right, color-mix(in oklab, var(--effort-accent) 58%, transparent), var(--effort-accent) calc(100% - var(--effort-knob)))",
+  transitionTimingFunction: FILL_SPRING_EASE,
+};
+const KNOB_TRANSLATE_STYLE: CSSProperties = {
+  translate: "calc((100cqw - var(--effort-knob)) * var(--effort-t)) 0",
+  ...KNOB_SPRING_STYLE,
+};
 /** Matches the fill's duration-600 and delay-30 classes. */
 const FILL_MS = 600;
 const FILL_LAG_MS = 30;
 /** The fill's visible end is the knob's far edge, about 9% of the run past the level itself. */
 const FILL_EDGE_LEAD = 0.09;
+
+const validCssColors = new Map<string, boolean>();
+function isValidCssColor(color: string): boolean {
+  const cached = validCssColors.get(color);
+  if (cached !== undefined) return cached;
+  const supported = CSS.supports("color", color);
+  validCssColors.set(color, supported);
+  return supported;
+}
 
 /** Where stop `index` of `count` sits along the track, as a 0–1 share of its run. */
 function share(index: number, count: number) {
@@ -55,12 +79,41 @@ function sweptAt(index: number, from: number, to: number, count: number) {
   return Math.round(FILL_LAG_MS + (Math.max(0, sample) / (FILL_SPRING.length - 1)) * FILL_MS);
 }
 
+// Isolates the render-time direction update so label direction changes skip a second pass on EffortSlider.
+const EffortSliderLabel = memo(function EffortSliderLabel(props: {
+  shown: number | null;
+  shownLabel: string;
+  previewing: boolean;
+}) {
+  const [labelMove, setLabelMove] = useState({ at: props.shown, rising: true });
+  if (labelMove.at !== props.shown) {
+    setLabelMove({
+      at: props.shown,
+      rising: props.shown === null || labelMove.at === null || props.shown > labelMove.at,
+    });
+  }
+  return (
+    <span
+      // A new name enters from blur instead of swapping in place.
+      key={props.shownLabel}
+      aria-hidden="true"
+      className={cn(
+        "col-start-2 truncate text-center font-medium text-sm transition-[opacity,translate,filter] duration-200 ease-out starting:opacity-0 starting:blur-xs motion-reduce:transition-none",
+        labelMove.rising ? "starting:translate-y-2" : "starting:-translate-y-2",
+        props.previewing ? "text-muted-foreground" : "text-(--effort-label)",
+      )}
+    >
+      {props.shownLabel}
+    </span>
+  );
+});
+
 /**
  * A reasoning effort's levels as a slider: the accent fills up to a knob that rests on the chosen
  * level, and each level is a dot. Every dot is a radio, so focus, typed letters, and Up and Down
  * work as they do on the column's other rows; Left and Right step the level like a slider.
  */
-export function EffortSlider(props: {
+export const EffortSlider = memo(function EffortSlider(props: {
   label: string;
   stops: ReadonlyArray<EffortSliderStop>;
   value: string | null;
@@ -73,6 +126,10 @@ export function EffortSlider(props: {
 }) {
   const gt = useGT();
   const trackRef = useRef<HTMLDivElement>(null);
+  // Cached within a single frame so high-rate pointer moves avoid repeated layout reads while
+  // staying fresh across popup repositioning, entrance scale animations, and resizes.
+  const trackRectRef = useRef<{ left: number; width: number; height: number } | null>(null);
+  const rectFrameRef = useRef<number | null>(null);
   const [dragAt, setDrag] = useState<number | null>(null);
   // The pointer that started a drag; other fingers neither move nor commit it.
   const dragPointer = useRef<number | null>(null);
@@ -92,24 +149,48 @@ export function EffortSlider(props: {
   const defaultStop = stops.find((stop) => stop.isDefault) ?? null;
   const defaultWord = gt({ context: "marks the default option" })`Default`;
   // The registered --effort-accent drops a value that is not a color, which would hide the fill.
-  const accent = props.accent && CSS.supports("color", props.accent) ? props.accent : null;
+  const accent = props.accent && isValidCssColor(props.accent) ? props.accent : null;
 
   // Where the fill last moved from, so each dot it sweeps pops as the fill's edge reaches it.
   const [travel, setTravel] = useState({ from: resting, to: resting, turn: 0 });
   if (travel.to !== resting) setTravel({ from: travel.to, to: resting, turn: travel.turn + 1 });
-  // A higher level's name rises into place; a lower one's drops in.
-  const [labelMove, setLabelMove] = useState({ at: shown, rising: true });
-  if (labelMove.at !== shown) {
-    setLabelMove({
-      at: shown,
-      rising: shown === null || labelMove.at === null || shown > labelMove.at,
-    });
-  }
 
-  const indexAt = (clientX: number) => {
+  const clearTrackRect = () => {
+    trackRectRef.current = null;
+    if (rectFrameRef.current !== null) {
+      window.cancelAnimationFrame(rectFrameRef.current);
+      rectFrameRef.current = null;
+    }
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels any pending animation-frame rect cache invalidation on unmount
+  useEffect(() => {
+    return () => {
+      if (rectFrameRef.current !== null) {
+        window.cancelAnimationFrame(rectFrameRef.current);
+        rectFrameRef.current = null;
+      }
+    };
+  }, []);
+  const measureTrack = (cache = true) => {
     const track = trackRef.current;
-    if (!track || count === 0) return 0;
+    if (!track) return null;
     const rect = track.getBoundingClientRect();
+    const measured = { left: rect.left, width: rect.width, height: rect.height };
+    if (cache) {
+      trackRectRef.current = measured;
+      if (rectFrameRef.current === null) {
+        rectFrameRef.current = window.requestAnimationFrame(() => {
+          rectFrameRef.current = null;
+          trackRectRef.current = null;
+        });
+      }
+    }
+    return measured;
+  };
+  const indexAt = (clientX: number, refresh = false, cache = true) => {
+    if (count === 0) return 0;
+    const rect = (!refresh && trackRectRef.current) || measureTrack(cache);
+    if (!rect) return 0;
     const knob = rect.height;
     const run = Math.max(1, rect.width - knob);
     const at = (clientX - rect.left - knob / 2) / run;
@@ -126,6 +207,7 @@ export function EffortSlider(props: {
 
   const endDrag = () => {
     dragPointer.current = null;
+    clearTrackRect();
     setDrag(null);
   };
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -133,7 +215,7 @@ export function EffortSlider(props: {
     releasePicked.current = false;
     dragPointer.current = event.pointerId;
     event.currentTarget.setPointerCapture(event.pointerId);
-    setDrag(indexAt(event.clientX));
+    setDrag(indexAt(event.clientX, true));
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (props.disabled) return;
@@ -145,7 +227,7 @@ export function EffortSlider(props: {
   };
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerId !== dragPointer.current) return;
-    const index = indexAt(event.clientX);
+    const index = indexAt(event.clientX, true, false);
     endDrag();
     releasePicked.current = true;
     commit(index);
@@ -177,20 +259,11 @@ export function EffortSlider(props: {
       }
     >
       <div className="grid h-5 grid-cols-[1.25rem_1fr_1.25rem] items-center">
-        <span
-          // A new name enters from blur instead of swapping in place.
-          key={shownLabel}
-          aria-hidden="true"
-          className={cn(
-            "col-start-2 truncate text-center font-medium text-sm transition-[opacity,translate,filter] duration-200 ease-out starting:opacity-0 starting:blur-xs motion-reduce:transition-none",
-            labelMove.rising ? "starting:translate-y-2" : "starting:-translate-y-2",
-            preview !== null && preview !== resting
-              ? "text-muted-foreground"
-              : "text-(--effort-label)",
-          )}
-        >
-          {shownLabel}
-        </span>
+        <EffortSliderLabel
+          shown={shown}
+          shownLabel={shownLabel}
+          previewing={preview !== null && preview !== resting}
+        />
         {defaultStop && props.value !== defaultStop.id && !props.disabled ? (
           <SharedTooltipTrigger
             render={
@@ -229,7 +302,10 @@ export function EffortSlider(props: {
         onLostPointerCapture={(event) => {
           if (event.pointerId === dragPointer.current) endDrag();
         }}
-        onPointerLeave={() => setPreview(null)}
+        onPointerLeave={() => {
+          if (dragPointer.current === null) clearTrackRect();
+          setPreview(null);
+        }}
         onKeyDown={() => {
           releasePicked.current = false;
         }}
@@ -247,13 +323,7 @@ export function EffortSlider(props: {
               "absolute inset-0 rounded-full transition-[translate,opacity] delay-30 duration-600 motion-reduce:transition-none",
               resting === null && "opacity-0",
             )}
-            style={{
-              translate: "calc((100cqw - var(--effort-knob)) * (var(--effort-t) - 1)) 0",
-              // Brightest under the knob, thinning toward the start like a trail.
-              backgroundImage:
-                "linear-gradient(to right, color-mix(in oklab, var(--effort-accent) 58%, transparent), var(--effort-accent) calc(100% - var(--effort-knob)))",
-              transitionTimingFunction: easing(FILL_SPRING),
-            }}
+            style={FILL_TRACK_STYLE}
           />
         </div>
         {stops.map((stop, index) => {
@@ -318,10 +388,7 @@ export function EffortSlider(props: {
           <span
             aria-hidden="true"
             className="pointer-events-none absolute top-0 left-0 z-10 size-(--effort-knob) transition-[translate] duration-560 motion-reduce:transition-none"
-            style={{
-              translate: "calc((100cqw - var(--effort-knob)) * var(--effort-t)) 0",
-              transitionTimingFunction: easing(KNOB_SPRING),
-            }}
+            style={KNOB_TRANSLATE_STYLE}
           >
             {props.disabled ? null : (
               <span className="absolute inset-0 scale-75 rounded-full bg-(--effort-accent) opacity-0 blur-sm transition-[opacity,scale] duration-300 ease-out group-hover/track:scale-150 group-hover/track:opacity-45 group-has-focus-visible/track:scale-150 group-has-focus-visible/track:opacity-45 group-data-dragging/track:scale-165 group-data-dragging/track:opacity-60 motion-reduce:transition-none" />
@@ -329,7 +396,7 @@ export function EffortSlider(props: {
             <span
               // The hairline keeps the knob's edge on pale fills: yellow, or the ink in dark mode.
               className="absolute inset-0 rounded-full bg-white shadow-md inset-ring inset-ring-black/8 transition-[scale] duration-420 group-data-dragging/track:scale-x-115 group-data-dragging/track:scale-y-90 motion-reduce:transition-none"
-              style={{ transitionTimingFunction: easing(SQUISH_SPRING) }}
+              style={SQUISH_SPRING_STYLE}
             />
           </span>
         ) : null}
@@ -342,4 +409,4 @@ export function EffortSlider(props: {
       </p>
     </div>
   );
-}
+});

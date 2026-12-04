@@ -67,6 +67,7 @@ export function ThreadRelationshipIcon({
   anyInstanceBadge = hasInstanceBadge(providerEntries),
   status,
   fallbackIcon: FallbackIcon = BotIcon,
+  observeVisibility = true,
 }: {
   driver?: ProviderDriverKind | undefined;
   provider?: ServerProvider | undefined;
@@ -75,6 +76,8 @@ export function ThreadRelationshipIcon({
   anyInstanceBadge?: boolean;
   status: string | null;
   fallbackIcon?: LucideIcon;
+  /** False when an ancestor row already observes visibility and provides `--visible-animation-state`. */
+  observeVisibility?: boolean;
 }) {
   const iconClassName = "size-4 shrink-0 text-muted-foreground";
   const entry = driver
@@ -88,7 +91,7 @@ export function ThreadRelationshipIcon({
     normalizeProviderAccentColor(entry?.accentColor) ?? (driver ? providerLogoColor(driver) : null);
   return (
     <span
-      ref={live ? observeVisibleAnimation : undefined}
+      ref={live && observeVisibility ? observeVisibleAnimation : undefined}
       className="relative inline-flex size-4 shrink-0 items-center justify-center"
     >
       {live ? (

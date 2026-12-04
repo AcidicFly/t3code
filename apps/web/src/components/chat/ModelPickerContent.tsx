@@ -77,6 +77,8 @@ import { providerModelKey, sortProviderModelItems } from "../../modelOrdering";
 import { hasRuntimeModelCatalog } from "../../providerModels";
 import type { ModelPickerPreviewEvent } from "./useModelPickerPreview";
 
+const POINTER_MOVE_PREVIEW_EVENT: ModelPickerPreviewEvent = { kind: "pointer-move" };
+
 type ModelPickerItem = {
   slug: string;
   name: string;
@@ -696,28 +698,36 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
   /** A tab's pickable models in list order; older models wait behind "Show more", so they sit out. */
   const previewTabEvent = (tab: ProviderInstanceId | "favorites"): ModelPickerPreviewEvent => {
-    const inTab = flatModels.filter((model) => {
+    const inTab: ModelPickerItem[] = [];
+    let hasActiveModel = false;
+    for (const model of flatModels) {
       const isFavorite = favoritesSet.has(providerModelKey(model.instanceId, model.slug));
-      return (
-        matchesLockedProvider(model) &&
-        (tab === "favorites"
+      if (
+        !matchesLockedProvider(model) ||
+        !(tab === "favorites"
           ? isFavorite
-          : model.instanceId === tab && (!model.isLegacy || isFavorite)) &&
-        !getModelDisabledReason?.(model.instanceId, model.slug)
-      );
-    });
+          : model.instanceId === tab && (!model.isLegacy || isFavorite)) ||
+        getModelDisabledReason?.(model.instanceId, model.slug)
+      ) {
+        continue;
+      }
+      if (
+        activeModelKey !== null &&
+        modelPickerModelKey(model.instanceId, model.slug) === activeModelKey
+      ) {
+        hasActiveModel = true;
+      }
+      inTab.push(model);
+    }
+    if (hasActiveModel && activeModelKey !== null) {
+      return { kind: "tab", tab, modelKeys: [], selectedKey: activeModelKey };
+    }
     const modelKeys = sortProviderModelItems(inTab, {
       favoriteModelKeys: favoritesSet,
       groupFavorites: tab !== "favorites",
       instanceOrder: tab === "favorites" ? instanceOrder : [],
     }).map((model) => modelPickerModelKey(model.instanceId, model.slug));
-    return {
-      kind: "tab",
-      tab,
-      modelKeys,
-      selectedKey:
-        activeModelKey !== null && modelKeys.includes(activeModelKey) ? activeModelKey : null,
-    };
+    return { kind: "tab", tab, modelKeys, selectedKey: null };
   };
 
   const handleSelectInstance = (instanceId: ProviderInstanceId | "favorites") => {
@@ -1007,7 +1017,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 }
         }
         data-model-picker-content="true"
-        onPointerMove={onPreviewEvent ? () => onPreviewEvent({ kind: "pointer-move" }) : undefined}
+        onPointerMove={
+          onPreviewEvent ? () => onPreviewEvent(POINTER_MOVE_PREVIEW_EVENT) : undefined
+        }
       >
         {showSidebar && (
           <ModelPickerSidebar

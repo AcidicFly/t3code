@@ -1,9 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ProviderOptionDescriptor,
+  UsageLimitSourceSnapshots,
+} from "@t3tools/contracts";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
+import { Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 import { WorkflowIcon } from "lucide-react";
-import { type CSSProperties, use } from "react";
+import { type CSSProperties, memo, use } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "~/lib/utils";
@@ -18,10 +25,25 @@ import {
 } from "./ModelPickerPaneDetails.logic";
 import { providerLogoColor } from "./ProviderInstanceIcon";
 import { DockedPickerContext, type DockedPickerModel } from "./ProviderModelPicker";
-import { getTraitsSectionVisibility, type TraitsSelectionInput } from "./TraitsPicker";
 import { resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
 
 const EMPTY_USAGE_LIMIT_SOURCES: UsageLimitSourceSnapshots = [];
+const EMPTY_USAGE_LIMIT_SOURCES_ATOM = Atom.make<UsageLimitSourceSnapshots>(
+  EMPTY_USAGE_LIMIT_SOURCES,
+).pipe(Atom.withLabel("model-picker-pane-usage-limit-sources:empty"));
+
+const environmentUsageLimitSourcesAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.configValueAtom(environmentId))?.usageLimitSources ??
+      EMPTY_USAGE_LIMIT_SOURCES,
+  ).pipe(Atom.withLabel(`model-picker-pane-usage-limit-sources:${environmentId}`)),
+);
+
+const usageLimitSourcesAtom = (environmentId: EnvironmentId | null) =>
+  environmentId === null
+    ? EMPTY_USAGE_LIMIT_SOURCES_ATOM
+    : environmentUsageLimitSourcesAtom(environmentId);
 
 function PaneChip(props: { chip: PaneModelChip }) {
   const gt = useGT();
@@ -121,26 +143,23 @@ function PaneUsageMeter(props: { row: PaneUsageRow; now: number }) {
 }
 
 /** The limits a pick of this model would spend, in its provider's color. */
-function PaneUsage(props: { model: DockedPickerModel }) {
+const PaneUsage = memo(function PaneUsage(props: {
+  instanceId: ProviderInstanceId;
+  slug: string;
+  driverKind: ProviderDriverKind;
+}) {
   const gt = useGT();
-  const picker = use(DockedPickerContext);
-  const config = useAtomValue(serverEnvironment.configValueAtom(picker.environmentId));
+  const { environmentId, providers } = use(DockedPickerContext);
+  const usageLimitSources = useAtomValue(usageLimitSourcesAtom(environmentId));
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
-  const { entry, instanceId, slug } = props.model;
   const rows = paneUsageRows(
-    resolveThreadDetailsLimits(
-      instanceId,
-      slug,
-      picker.providers,
-      config?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
-      now,
-    ),
-    slug,
+    resolveThreadDetailsLimits(props.instanceId, props.slug, providers, usageLimitSources, now),
+    props.slug,
     now,
   );
   if (rows.length === 0) return null;
-  const accent = providerLogoColor(entry.driverKind);
+  const accent = providerLogoColor(props.driverKind);
   return (
     <section
       aria-label={gt`Usage limits`}
@@ -157,20 +176,18 @@ function PaneUsage(props: { model: DockedPickerModel }) {
       ))}
     </section>
   );
-}
+});
 
 /**
  * Fills the effort pane under its controls: what the shown model offers sits beneath them, and how
  * much of its provider's limits is left sits at the bottom, where it holds still between models.
  * Each fades in when what it describes changes, while the slider above stays put.
  */
-export function ModelPaneDetails(props: {
+export const ModelPaneDetails = memo(function ModelPaneDetails(props: {
   model: DockedPickerModel;
-  traits: TraitsSelectionInput;
+  descriptors: ReadonlyArray<ProviderOptionDescriptor>;
 }) {
-  const messages = useMessages();
-  const { descriptors } = getTraitsSectionVisibility({ ...props.traits, resolve: messages });
-  const chips = paneModelChips({ descriptors, option: props.model.option });
+  const chips = paneModelChips({ descriptors: props.descriptors, option: props.model.option });
   return (
     <>
       {chips.length > 0 ? (
@@ -185,8 +202,12 @@ export function ModelPaneDetails(props: {
       ) : null}
       {/* Models of one provider share its limits, so the card stays put between them. */}
       <div key={props.model.instanceId} className="mt-auto px-1 pt-2.5 motion-safe:animate-step-in">
-        <PaneUsage model={props.model} />
+        <PaneUsage
+          instanceId={props.model.instanceId}
+          slug={props.model.slug}
+          driverKind={props.model.entry.driverKind}
+        />
       </div>
     </>
   );
-}
+});

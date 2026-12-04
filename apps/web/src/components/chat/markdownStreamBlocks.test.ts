@@ -2,7 +2,7 @@ import { toHtml } from "hast-util-to-html";
 import { describe, expect, it } from "vite-plus/test";
 
 import { wordsHast } from "~/markdown/wordsHast";
-import { splitMarkdownBlocks } from "./markdownStreamBlocks";
+import { splitMarkdownBlocks, splitMarkdownBlocksDetailed } from "./markdownStreamBlocks";
 
 // Whitespace between top-level blocks collapses in the rendered message.
 const renderMarkdown = (source: string, math = false) =>
@@ -57,6 +57,12 @@ describe("splitMarkdownBlocks", () => {
     "Intro\n\n\ufeff★ Insight ───\nThe note\n───",
     "intro\n\n★ Insight ─────\nfirst\n\n```\n─────\n```\n\n- point\n─────\n\nafter\n\n`★ Insight ─────`\nsecond\n`─────`\n\nend",
     "\\[\nx\n\ny\n\\]",
+    "Intro\n\n```tsx\n<div>hi</div>\n```\n\nAfter",
+    "Intro\n\n- item\n\n  ```\n  <div>hi</div>\n  ```\n\nAfter",
+    "Intro\n\n  ```\n<div>hi</div>\n  ```\n\nAfter",
+    "| a | b |\n| - | - |\n``` | x |\n<div>hi</div>\n``` | y |\n\nAfter",
+    "See [^1].\n\n```tsx\n[^1]: note\n```\n\nAfter",
+    "See [guide].\n\nNext.\r\n\r\n[guide]: https://example.org",
   ])("renders each block as the whole text renders it, at every streamed prefix: %j", (text) => {
     for (let end = 0; end <= text.length; end++) {
       const source = text.slice(0, end);
@@ -83,6 +89,17 @@ describe("splitMarkdownBlocks", () => {
       "f",
     ]);
     expect(splitMarkdownBlocks("a\n\n---\n\nb")).toEqual(["a\n\n", "---\n\n", "b"]);
+    expect(splitMarkdownBlocks("Intro\n\n```tsx\n<div>hi</div>\n```\n\nAfter")).toEqual([
+      "Intro\n\n",
+      "```tsx\n<div>hi</div>\n```\n\n",
+      "After",
+    ]);
+  });
+
+  it("gives reference definitions precedence over carriage returns", () => {
+    expect(
+      splitMarkdownBlocksDetailed("See [guide].\n\nNext.\r\n\r\n[guide]: https://example.org"),
+    ).toEqual({ blocks: null, reason: "reference", permanentUpTo: null });
   });
 
   it.each([
