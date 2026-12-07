@@ -1,6 +1,7 @@
 import { CircleAlertIcon, RefreshCwIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 
+import { observeResize } from "~/lib/observeResize";
 import { threadSyncLabel, type ThreadSyncPhase } from "../../threadSync";
 import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
@@ -45,6 +46,16 @@ function ThreadNowLine({
   readonly announce?: boolean;
 }) {
   const { activity } = item;
+  const textRef = useRef<HTMLSpanElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only layout knows whether the text fits, and new text can overflow without a resize; actions that only repeat the text show when it does not fit
+  useLayoutEffect(() => {
+    const text = textRef.current;
+    if (!text) return;
+    const measure = () =>
+      text.parentElement?.toggleAttribute("data-text-cut-off", text.scrollWidth > text.clientWidth);
+    measure();
+    return observeResize(text, measure);
+  });
   return (
     <div
       // The orb, shimmer, glow and ticking digits all pause while the line is offscreen.
@@ -67,7 +78,7 @@ function ThreadNowLine({
           item.icon
         )}
       </span>
-      <span className={cn("min-w-0 truncate", activity && "relative")}>
+      <span ref={textRef} className={cn("min-w-0 truncate", activity && "relative")}>
         <ThreadNowText item={item} />
         {activity ? (
           <ActivityShimmerOverlay className="truncate">

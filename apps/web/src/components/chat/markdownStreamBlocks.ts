@@ -172,8 +172,13 @@ export function splitMarkdownBlocksDetailed(text: string): MarkdownBlockSplitRes
         blockStart = lineStart;
       }
       afterBlankLine = false;
-      if (insightIndent === null && line.includes("★")) {
-        insightIndent = INSIGHT_OPEN_PATTERN.exec(line)?.[1] ?? null;
+      const insightOpener = line.includes("★") ? INSIGHT_OPEN_PATTERN.exec(line)?.[1] : undefined;
+      if (insightIndent === null) insightIndent = insightOpener ?? null;
+      // The renderer skips an opener that isn't a quote's first line and may open this one instead.
+      else if (insightOpener !== undefined && insightOpener !== insightIndent) {
+        return lineEnd === -1
+          ? { blocks: null, reason: "transient", permanentUpTo: null }
+          : { blocks: null, reason: "permanent", permanentUpTo: lineEnd + 1 };
       }
       fence = opener ?? null;
       if (opener) fenceIndent = line.indexOf(opener);

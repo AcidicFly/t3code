@@ -13,7 +13,7 @@ function Shell({
       data-context-row={contextRow || undefined}
       className={cn(
         "@container/composer-surface group/composer-surface relative isolate mx-auto w-full max-w-(--chat-content-max-width)",
-        "[--chat-composer-drawer-inset:1.375rem] [--chat-composer-glass-surface:var(--card)] [--chat-composer-outline:rgb(0_0_0/8%)]",
+        "[--chat-composer-drawer-inset:1.375rem] [--chat-composer-glass-surface:var(--card)] [--chat-composer-outline:rgb(0_0_0/8%)] [--chat-composer-contrast-outline:color-mix(in_srgb,var(--chat-composer-outline),var(--foreground)_var(--appearance-contrast-border-boost))]",
         // Synara's tray: a rounded glass card holding an inset prompt pill above the controls row.
         "[--chat-composer-radius:1.375rem] [--chat-composer-inner-radius:calc(var(--chat-composer-radius)-1px)] [--chat-composer-pill-radius:calc(var(--chat-composer-radius)-0.3125rem)] [--chat-composer-pill:color-mix(in_srgb,var(--color-white)_72%,transparent)] [--chat-composer-pill-ring:rgb(0_0_0/7%)]",
         "dark:[--chat-composer-pill:color-mix(in_srgb,var(--foreground)_3.5%,transparent)] dark:[--chat-composer-pill-ring:color-mix(in_srgb,var(--foreground)_6%,transparent)]",
@@ -34,7 +34,7 @@ function Shell({
 }
 
 const outlineClasses =
-  "after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-(--chat-composer-outline) dark:after:inset-shadow-2xs dark:after:inset-shadow-(color:--chat-composer-highlight)";
+  "after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-(--chat-composer-contrast-outline) dark:after:inset-shadow-2xs dark:after:inset-shadow-(color:--chat-composer-highlight)";
 
 function Host({ className, ...props }: ComponentProps<"div">) {
   return (
