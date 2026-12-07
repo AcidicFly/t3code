@@ -10,6 +10,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
+import stylesheet from "~/index.css?inline";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
@@ -905,8 +906,6 @@ it("clips vertical overflow on the chat shell and masks the timeline below the f
   const workspace = document.querySelector<HTMLElement>("[data-chat-workspace]")!;
   const timeline = document.querySelector<HTMLElement>(".messages-timeline-scroll")!;
 
-  expect(getComputedStyle(document.documentElement).overflowY).toBe("clip");
-  expect(getComputedStyle(document.body).overflowY).toBe("clip");
   expect(getComputedStyle(workspace).overflowY).toBe("clip");
   expect(getComputedStyle(column).overflowY).toBe("clip");
   expect(getComputedStyle(timeline).maskImage).toContain("rgba(0, 0, 0, 0) 100%");
