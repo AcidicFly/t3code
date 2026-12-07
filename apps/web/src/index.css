@@ -540,6 +540,66 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     var(--app-scrollbar-width) 100%;
 }
 
+@utility chat-timeline-bottom-fade {
+  --chat-timeline-bottom-clear: calc(env(safe-area-inset-bottom) + 1.5rem);
+  --chat-timeline-bottom-fade: 1.5rem;
+  --chat-timeline-top-fade: 0px;
+  &[data-top-fade="true"] {
+    --chat-timeline-top-fade: var(--workspace-titlebar-scroll-fade-height);
+  }
+  @media (min-width: 640px) {
+    --chat-timeline-bottom-clear: calc(env(safe-area-inset-bottom) + 1.75rem);
+  }
+  -webkit-mask-image:
+    linear-gradient(
+      to bottom,
+      transparent 0px,
+      rgb(0 0 0 / 10%) calc(var(--chat-timeline-top-fade) * 0.1),
+      rgb(0 0 0 / 30%) calc(var(--chat-timeline-top-fade) * 0.24),
+      rgb(0 0 0 / 58%) calc(var(--chat-timeline-top-fade) * 0.42),
+      rgb(0 0 0 / 82%) calc(var(--chat-timeline-top-fade) * 0.62),
+      rgb(0 0 0 / 96%) calc(var(--chat-timeline-top-fade) * 0.82),
+      black var(--chat-timeline-top-fade),
+      black calc(100% - var(--chat-timeline-bottom-clear) - var(--chat-timeline-bottom-fade)),
+      rgb(0 0 0 / 72%)
+        calc(100% - var(--chat-timeline-bottom-clear) - var(--chat-timeline-bottom-fade) * 0.55),
+      rgb(0 0 0 / 24%)
+        calc(100% - var(--chat-timeline-bottom-clear) - var(--chat-timeline-bottom-fade) * 0.2),
+      transparent calc(100% - var(--chat-timeline-bottom-clear)),
+      transparent 100%
+    ),
+    linear-gradient(black, black);
+  -webkit-mask-position: left, right;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size:
+    calc(100% - var(--app-scrollbar-width)) 100%,
+    var(--app-scrollbar-width) 100%;
+  mask-image:
+    linear-gradient(
+      to bottom,
+      transparent 0px,
+      rgb(0 0 0 / 10%) calc(var(--chat-timeline-top-fade) * 0.1),
+      rgb(0 0 0 / 30%) calc(var(--chat-timeline-top-fade) * 0.24),
+      rgb(0 0 0 / 58%) calc(var(--chat-timeline-top-fade) * 0.42),
+      rgb(0 0 0 / 82%) calc(var(--chat-timeline-top-fade) * 0.62),
+      rgb(0 0 0 / 96%) calc(var(--chat-timeline-top-fade) * 0.82),
+      black var(--chat-timeline-top-fade),
+      black calc(100% - var(--chat-timeline-bottom-clear) - var(--chat-timeline-bottom-fade)),
+      rgb(0 0 0 / 72%)
+        calc(100% - var(--chat-timeline-bottom-clear) - var(--chat-timeline-bottom-fade) * 0.55),
+      rgb(0 0 0 / 24%)
+        calc(100% - var(--chat-timeline-bottom-clear) - var(--chat-timeline-bottom-fade) * 0.2),
+      transparent calc(100% - var(--chat-timeline-bottom-clear)),
+      transparent 100%
+    ),
+    linear-gradient(black, black);
+  mask-position: left, right;
+  mask-repeat: no-repeat;
+  mask-size:
+    calc(100% - var(--app-scrollbar-width)) 100%,
+    var(--app-scrollbar-width) 100%;
+}
+
 /* Virtualizers own their native scroll element, so they cannot use ScrollArea's
    viewport fade. Keep the scrollbar lane opaque while sharing the same fade
    contract across those lists. */
@@ -1779,13 +1839,11 @@ body {
 
 html,
 body {
-  min-height: calc(100svh + env(safe-area-inset-top));
-  overscroll-behavior: none;
-}
-
-body {
   height: 100%;
+  min-height: calc(100svh + env(safe-area-inset-top));
   overflow: hidden;
+  overflow: clip;
+  overscroll-behavior: none;
 }
 
 #root {
@@ -1795,6 +1853,7 @@ body {
   overflow-x: hidden;
   overflow-x: clip;
   overflow-y: hidden;
+  overflow-y: clip;
   overscroll-behavior-y: none;
   padding-top: max(env(safe-area-inset-top), 0px);
   padding-right: var(--desktop-window-right-resize-inset);

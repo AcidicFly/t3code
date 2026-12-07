@@ -1932,3 +1932,52 @@ it("deleting a side chat with its Delete button does not add it to Reopen Closed
       .entries.map((entry) => (entry.kind === "panel-tab" ? entry.surface.id : entry.kind)),
   ).toEqual(["diff"]);
 });
+
+it("clips vertical overflow on the chat shell and masks the timeline below the floating composer", async () => {
+  await page.viewport(1400, 900);
+  const style = document.createElement("style");
+  style.textContent = stylesheet;
+  document.head.append(style);
+  using _style = { [Symbol.dispose]: () => style.remove() };
+  const thread = threadWithHistory("thread-scroll-clip", 4);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _screen = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const column = document.querySelector<HTMLElement>("[data-chat-column]")!;
+  const workspace = document.querySelector<HTMLElement>("[data-chat-workspace]")!;
+  const timeline = document.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+
+  expect(getComputedStyle(document.documentElement).overflowY).toBe("clip");
+  expect(getComputedStyle(document.body).overflowY).toBe("clip");
+  expect(getComputedStyle(workspace).overflowY).toBe("clip");
+  expect(getComputedStyle(column).overflowY).toBe("clip");
+  expect(getComputedStyle(timeline).maskImage).toContain("rgba(0, 0, 0, 0) 100%");
+
+  // Focusing or scrolling an offscreen child inside the chat column must not scroll the column or window.
+  const probe = document.createElement("button");
+  probe.style.position = "absolute";
+  probe.style.top = "1400px";
+  probe.style.height = "200px";
+  column.append(probe);
+  try {
+    probe.focus();
+    probe.scrollIntoView();
+    expect(column.scrollTop).toBe(0);
+    expect(window.scrollY).toBe(0);
+    expect(document.body.scrollTop).toBe(0);
+  } finally {
+    probe.remove();
+  }
+});
