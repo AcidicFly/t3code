@@ -5,27 +5,17 @@ import {
   selectableProviderOptionChoices,
   serviceTierSpeed,
 } from "@t3tools/client-runtime/model-traits";
-import type { ProviderOptionDescriptor, ProviderOptionSelection } from "@t3tools/contracts/model";
-import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
-import { getProviderOptionCurrentLabel, withImplicitFastModeDefault } from "@t3tools/shared/model";
+import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  use,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { cn } from "~/lib/utils";
-import { useComposerDraftStore } from "../../composerDraftStore";
 import { getProviderModelCapabilities } from "../../providerModels";
 import {
   Menu,
@@ -43,10 +33,9 @@ import { EffortGlyph, FastBolt, resolveEffortGlyph } from "./EffortGlyph";
 import { EffortSlider } from "./EffortSlider";
 import { ModelPaneDetails } from "./ModelPickerPaneDetails";
 import { providerLogoColor } from "./ProviderInstanceIcon";
-import { DockedPickerContext, type DockedPickerModel } from "./ProviderModelPicker";
+import { DockedPickerContext } from "./ProviderModelPicker";
 import {
   getTraitsSectionVisibility,
-  type PromptUltrathink,
   type TraitsSelectionInput,
   ULTRATHINK_IN_BODY_NOTE,
   useOptionalTraitsSelection,
@@ -329,40 +318,12 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
   next.scrollIntoView({ block: "nearest" });
 }
 
-/** A change made on a previewed model, held until the pick that selects that model lands. */
-type PreviewChange =
-  | { readonly kind: "select"; readonly id: string; readonly value: string }
-  | { readonly kind: "boolean"; readonly id: string; readonly value: boolean };
-
-type PendingPreviewChange = {
-  readonly instanceId: ProviderInstanceId;
-  readonly model: string;
-  readonly change: PreviewChange;
-  readonly at: number;
-};
-
-/** A blocked pick never lands, so its change lapses instead of waiting for a later pick. */
-const PENDING_PREVIEW_CHANGE_MS = 1000;
-
 function EffortLevels(props: {
   provider: TraitsSelectionInput["provider"];
   selection: TraitsSelection;
   controls: ReturnType<typeof columnControls>;
-  /** Set while the column previews a model: a change picks that model first, then applies. */
-  onPreviewChange?: ((change: PreviewChange) => void) | undefined;
-  /** The previewed model cannot be picked from here, so its controls only show its settings. */
-  readOnly?: boolean;
 }) {
-  const { selection, onPreviewChange } = props;
-  const traits: TraitsSelection = onPreviewChange
-    ? {
-        ...selection,
-        changeSelect: (descriptor, value) =>
-          onPreviewChange({ kind: "select", id: descriptor.id, value }),
-        changeBoolean: (id, value) => onPreviewChange({ kind: "boolean", id, value }),
-      }
-    : selection;
-  const readOnly = props.readOnly === true;
+  const traits = props.selection;
   const { effort, others } = props.controls;
   if (traits.modelIsUnavailable) {
     return (
@@ -390,18 +351,13 @@ function EffortLevels(props: {
           control={effort}
           traits={traits}
           locked={locked}
-          disabled={locked || readOnly}
+          disabled={locked}
           accent={providerLogoColor(props.provider)}
         />
       ) : null}
       {others.length > 0 ? (
         <div
-          inert={readOnly || undefined}
-          className={cn(
-            "flex flex-col gap-0.5",
-            effort && "mt-1 border-t border-border/70 pt-1",
-            readOnly && "opacity-64",
-          )}
+          className={cn("flex flex-col gap-0.5", effort && "mt-1 border-t border-border/70 pt-1")}
         >
           {others.map((control, index) =>
             control.kind === "boolean" ? (
@@ -651,131 +607,21 @@ function NoEffortRow() {
 }
 
 /**
- * Applies a change made on a previewed model once the pick that selected the model reaches the
- * column. Mounted only while a preview change is in flight, so normal browsing runs no extra
- * trait resolution or effect.
- */
-function PendingPreviewChangeApplier(props: {
-  traits: TraitsSelectionInput;
-  pending: PendingPreviewChange;
-  onResolved: (pending: PendingPreviewChange) => void;
-}) {
-  const traits = useTraitsSelection(props.traits);
-  const { instanceId, model } = props.traits;
-  const { pending, onResolved } = props;
-  // Consume each pending object synchronously so StrictMode effect replay cannot double-write it.
-  const consumedRef = useRef<PendingPreviewChange | null>(null);
-  const resolvePending = useEffectEvent((resolved: PendingPreviewChange) => onResolved(resolved));
-  const applyChange = useEffectEvent((resolved: PendingPreviewChange) => {
-    onResolved(resolved);
-    const { change } = resolved;
-    if (change.kind === "boolean") {
-      const descriptor = traits.booleanDescriptors.find((candidate) => candidate.id === change.id);
-      if (descriptor && (descriptor.currentValue === true) !== change.value) {
-        traits.changeBoolean(change.id, change.value);
-      }
-      return;
-    }
-    const descriptor = traits.selectDescriptors.find((candidate) => candidate.id === change.id);
-    if (descriptor && traits.selectValue(descriptor) !== change.value) {
-      traits.changeSelect(descriptor, change.value);
-    }
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands a change made on a previewed model to the composer's draft store after the pick that selected the model has rendered here; the composer owns that pick, so no one handler sees both
-  useEffect(() => {
-    if (consumedRef.current === pending) return;
-    const remaining = PENDING_PREVIEW_CHANGE_MS - (Date.now() - pending.at);
-    if (remaining <= 0) {
-      consumedRef.current = pending;
-      resolvePending(pending);
-      return;
-    }
-    if (pending.instanceId !== instanceId || pending.model !== model) {
-      const timer = window.setTimeout(() => {
-        if (consumedRef.current === pending) return;
-        consumedRef.current = pending;
-        resolvePending(pending);
-      }, remaining);
-      return () => window.clearTimeout(timer);
-    }
-    consumedRef.current = pending;
-    applyChange(pending);
-  }, [instanceId, model, pending]);
-  return null;
-}
-
-const NOOP_MODEL_OPTIONS_CHANGE = () => {};
-
-/**
- * The traits a previewed model would be picked with: the options remembered for it, else its
- * defaults, as picking its row restores them.
- */
-function previewTraitsInput(
-  preview: DockedPickerModel,
-  remembered: ReadonlyArray<ProviderOptionSelection> | undefined,
-  promptUltrathink: PromptUltrathink | undefined,
-): TraitsSelectionInput {
-  const { driverKind, models } = preview.entry;
-  const caps = getProviderModelCapabilities(models, preview.slug, driverKind);
-  return {
-    provider: driverKind,
-    instanceId: preview.instanceId,
-    model: preview.slug,
-    models,
-    modelOptions: withImplicitFastModeDefault(caps, remembered),
-    ...(promptUltrathink ? { promptUltrathink } : {}),
-    // Never called: the column sends a preview's changes through the pick instead.
-    onModelOptionsChange: NOOP_MODEL_OPTIONS_CHANGE,
-  };
-}
-
-/**
- * The model picker's effort column: the levels and other options of the model the user is looking
- * at in the list, else the selected model's, then that model's details. Changing a previewed
- * model's level picks the model at that level; looking alone never picks anything.
+ * The model picker's effort column: the selected model's levels and other options, then the
+ * details of the model the user is looking at in the list. The controls never follow the pointer,
+ * so moving the slider changes the level and nothing else.
  */
 export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | null }) {
   const gt = useGT();
   const picker = use(DockedPickerContext);
-  const { preview, selectPreview } = picker;
-  const remembered = useComposerDraftStore((store) =>
-    preview ? store.stickyOptionsByModelByProvider[preview.instanceId]?.[preview.slug] : undefined,
-  );
-  const [pendingChange, setPendingChange] = useState<PendingPreviewChange | null>(null);
-  const previewTraits = preview
-    ? previewTraitsInput(preview, remembered, props.traits?.promptUltrathink)
-    : null;
-  const traits = previewTraits ?? props.traits;
-  // Several selected models, or one that cannot be picked, leave a preview to look at only.
-  const canPickPreview = preview !== null && selectPreview !== null && props.traits !== null;
-  const onPreviewChange =
-    preview && selectPreview && canPickPreview
-      ? (change: PreviewChange) => {
-          const picked = selectPreview();
-          if (picked === null) return;
-          setPendingChange({
-            instanceId: preview.instanceId,
-            model: picked,
-            change,
-            at: Date.now(),
-          });
-        }
-      : undefined;
+  const { preview } = picker;
+  const { traits } = props;
   const selection = useOptionalTraitsSelection(traits);
   const controls = selection
     ? columnControls(selection.selectDescriptors, selection.booleanDescriptors)
     : null;
   return (
     <>
-      {props.traits && pendingChange ? (
-        <PendingPreviewChangeApplier
-          traits={props.traits}
-          pending={pendingChange}
-          onResolved={(resolved) =>
-            setPendingChange((current) => (current === resolved ? null : current))
-          }
-        />
-      ) : null}
       {/* Matches the search row's box, so one rule runs across the top of the popup. */}
       <div className="shrink-0 px-3 pt-2.5">
         <div className="flex h-8.25 -translate-y-px items-center gap-2 border-b border-border/70 pb-1.5 text-sm">
@@ -788,10 +634,10 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
           {selection?.modelIsUnavailable ? null : (
             <span
               // A new model's name fades in rather than swapping in place.
-              key={picker.shown?.key ?? "selected"}
+              key={picker.modelLabel}
               className="ms-auto min-w-0 truncate text-muted-foreground motion-safe:animate-step-in"
             >
-              {preview?.label ?? picker.modelLabel}
+              {picker.modelLabel}
             </span>
           )}
         </div>
@@ -804,18 +650,24 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
       >
         {/* Unkeyed, so the slider stays mounted and its knob glides to the next model's level. */}
         {traits && selection && controls ? (
-          <EffortLevels
-            provider={traits.provider}
-            selection={selection}
-            controls={controls}
-            onPreviewChange={onPreviewChange}
-            readOnly={preview !== null && !canPickPreview}
-          />
+          <EffortLevels provider={traits.provider} selection={selection} controls={controls} />
         ) : (
           <NoEffortRow />
         )}
         {picker.shown && selection ? (
-          <ModelPaneDetails model={picker.shown} descriptors={selection.descriptors} />
+          <ModelPaneDetails
+            model={picker.shown}
+            previewing={preview !== null}
+            descriptors={
+              preview
+                ? (getProviderModelCapabilities(
+                    preview.entry.models,
+                    preview.slug,
+                    preview.entry.driverKind,
+                  ).optionDescriptors ?? [])
+                : selection.descriptors
+            }
+          />
         ) : null}
       </div>
     </>

@@ -5,7 +5,7 @@ import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
-import { createModelSelection } from "@t3tools/shared/model";
+import { createModelCapabilities, createModelSelection } from "@t3tools/shared/model";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -202,4 +202,81 @@ it("keeps a started thread's hidden model when its checked row is picked again",
   for (const [call] of setModelSelection.mock.calls) {
     expect(call).not.toMatchObject({ input: { modelSelection: { model: "gpt-6-astra" } } });
   }
+});
+
+function effortModel(slug: string, levels: ReadonlyArray<string>) {
+  return {
+    slug,
+    name: slug,
+    isCustom: false,
+    capabilities: createModelCapabilities({
+      optionDescriptors: [
+        {
+          id: "effort",
+          label: "Reasoning",
+          type: "select" as const,
+          options: levels.map((id) => ({
+            id,
+            label: id,
+            ...(id === "medium" ? { isDefault: true } : {}),
+          })),
+        },
+      ],
+    }),
+  };
+}
+
+it("carries the effort level from model to model", async () => {
+  const { setModelSelection } = setup();
+  // Unanswered, so the picks stay in the draft this test reads.
+  setModelSelection.mockReturnValue(new Promise(() => {}));
+  const effortProviders = [
+    {
+      ...providers[0]!,
+      models: [
+        effortModel("opus", ["medium", "high", "max"]),
+        effortModel("sonnet", ["medium", "high"]),
+        effortModel("haiku", ["medium", "high"]),
+      ],
+    },
+  ];
+  const thread = {
+    environmentId,
+    id: ThreadId.make("thread-effort"),
+    modelSelection: createModelSelection(cursor, "opus", [{ id: "effort", value: "max" }]),
+  } as EnvironmentThreadShell;
+  const threadRef = scopeThreadRef(environmentId, thread.id);
+  const store = useComposerDraftStore.getState();
+  appAtomRegistry.set(shellAtom(thread.id), thread);
+  const picker = (model: string) => (
+    <AppAtomRegistryProvider>
+      <Picker thread={thread} runtime={null} model={model} providers={effortProviders} />
+    </AppAtomRegistryProvider>
+  );
+  await using screen = await render(picker("sonnet"));
+  const pick = async (model: string) => {
+    await screen.rerender(picker(model));
+    await page.getByRole("button", { name: "Pick the model" }).click();
+    const selection = useComposerDraftStore.getState().getComposerDraft(threadRef)
+      ?.modelSelectionByProvider[cursor];
+    expect(selection?.model).toBe(model);
+    return selection?.options?.find((option) => option.id === "effort")?.value ?? "default";
+  };
+  const setEffort = (model: string, value: string) =>
+    store.setProviderModelOptions(threadRef, providers[0]!.driver, [{ id: "effort", value }], {
+      instanceId: cursor,
+      model,
+      persistSticky: true,
+    });
+
+  // Sonnet has no Max, so it runs its own level and Max returns with Opus.
+  expect(await pick("sonnet")).toBe("default");
+  expect(await pick("haiku")).toBe("default");
+  expect(await pick("opus")).toBe("max");
+
+  // A level chosen on one model beats the one another model was last used at.
+  setEffort("opus", "high");
+  expect(await pick("sonnet")).toBe("high");
+  setEffort("sonnet", "medium");
+  expect(await pick("opus")).toBe("medium");
 });

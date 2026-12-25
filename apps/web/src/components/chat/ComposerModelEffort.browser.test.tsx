@@ -2,7 +2,7 @@ import type { ProviderOptionSelection } from "@t3tools/contracts/model";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProviderModel } from "@t3tools/contracts/server";
 import { createModelCapabilities } from "@t3tools/shared/model";
-import { StrictMode, useState } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -213,88 +213,41 @@ function pickerModel(slug: string, name: string): DockedPickerModel {
   };
 }
 
-/** The column as the docked picker hosts it, previewing Beta while Alpha is selected. */
-function PreviewingColumn(props: { pickable: boolean; onOptionsWrite?: (model: string) => void }) {
-  const [model, setModel] = useState("alpha");
-  const [options, setOptions] = useState<
-    Readonly<Record<string, ReadonlyArray<ProviderOptionSelection>>>
-  >({});
-  const traits: TraitsSelectionInput = {
-    provider: pickerEntry!.driverKind,
-    instanceId: pickerInstanceId,
-    models: pickerModels,
-    model,
-    modelOptions: options[model] ?? [],
-    onModelOptionsChange: (next) => {
-      props.onOptionsWrite?.(model);
-      setOptions((current) => ({ ...current, [model]: next ?? [] }));
-    },
-  };
-  const selected = pickerModel(model, model === "beta" ? "Beta" : "Alpha");
-  const preview = model === "beta" ? null : pickerModel("beta", "Beta");
-  const level = options[model]?.find((option) => option.id === "reasoningEffort")?.value;
-  return (
-    <DockedPickerContext
-      value={{
-        modelLabel: selected.label,
-        environmentId: null,
-        providers: [],
-        shown: preview ?? selected,
-        preview,
-        selectPreview:
-          preview && props.pickable
-            ? () => {
-                setModel("beta");
-                return "beta";
-              }
-            : null,
-      }}
-    >
-      {/* The docked pane's width: the slider picks by where the pointer lands on its track. */}
-      <div data-model-picker-effort className="flex w-48 flex-col">
-        <ComposerEffortColumn traits={traits} />
-      </div>
-      <p role="status">{`${model}: ${String(level ?? "default")}`}</p>
-    </DockedPickerContext>
-  );
-}
+// Moving the slider used to pick whichever model the pointer had last crossed.
+it("keeps the slider on the selected model while another model is previewed", async () => {
+  function PreviewingColumn() {
+    const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([]);
+    const preview = pickerModel("beta", "Beta");
+    return (
+      <DockedPickerContext
+        value={{ modelLabel: "Alpha", environmentId: null, providers: [], shown: preview, preview }}
+      >
+        {/* The docked pane's width: the slider picks by where the pointer lands on its track. */}
+        <div data-model-picker-effort className="flex w-48 flex-col">
+          <ComposerEffortColumn
+            traits={{
+              provider: pickerEntry!.driverKind,
+              instanceId: pickerInstanceId,
+              models: pickerModels,
+              model: "alpha",
+              modelOptions: options,
+              onModelOptionsChange: (next) => setOptions(next ?? []),
+            }}
+          />
+        </div>
+      </DockedPickerContext>
+    );
+  }
+  await using screen = await render(<PreviewingColumn />, { router: false }); // no routes involved
+  await expect.element(screen.getByText("Beta", { exact: true })).toBeVisible();
+  // Alpha has two levels; Beta has three.
+  await expect.element(screen.getByRole("radio")).toHaveLength(2);
 
-it("shows a previewed model's levels and picks the model at the level chosen", async () => {
-  await using screen = await render(<PreviewingColumn pickable />, { router: false }); // no routes involved
-  // Beta's three levels, at its own default, while Alpha stays selected.
-  await expect
-    .element(screen.getByRole("radiogroup", { name: "Reasoning" }).getByRole("radio"))
-    .toHaveLength(3);
+  await userEvent.click(screen.getByRole("radio", { name: "High" }));
   await expect
     .element(screen.getByRole("radio", { name: "High" }))
     .toHaveAttribute("aria-checked", "true");
-  await expect.element(screen.getByText("Beta", { exact: true })).toBeInTheDocument();
-  await expect.element(screen.getByRole("status")).toHaveTextContent("alpha: default");
-
-  await userEvent.click(screen.getByRole("radio", { name: "Max" }));
-  await expect.element(screen.getByRole("status")).toHaveTextContent("beta: max");
-  await expect
-    .element(screen.getByRole("radio", { name: "Max" }))
-    .toHaveAttribute("aria-checked", "true");
-});
-
-it("keeps a preview it cannot pick from changing anything", async () => {
-  await using screen = await render(<PreviewingColumn pickable={false} />, { router: false }); // no routes involved
-  await expect.element(screen.getByRole("radio", { name: "Max" })).toBeDisabled();
-  await expect.element(screen.getByRole("status")).toHaveTextContent("alpha: default");
-});
-
-it("writes a previewed effort change only once under StrictMode", async () => {
-  const onOptionsWrite = vi.fn();
-  await using screen = await render(
-    <StrictMode>
-      <PreviewingColumn pickable onOptionsWrite={onOptionsWrite} />
-    </StrictMode>,
-    { router: false }, // no routes involved
-  );
-  await userEvent.click(screen.getByRole("radio", { name: "Max" }));
-  await expect.element(screen.getByRole("status")).toHaveTextContent("beta: max");
-  expect(onOptionsWrite).toHaveBeenCalledTimes(1);
+  await expect.element(screen.getByText("Alpha", { exact: true })).toBeVisible();
 });
 
 it("remeasures EffortSlider on release when the track moves mid-drag", async () => {

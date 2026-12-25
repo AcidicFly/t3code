@@ -3,7 +3,6 @@ import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
 import type { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { resolveSelectableModel } from "@t3tools/shared/model";
 import { RegistryContext } from "@effect/atom-react";
 import { T, useGT, plural, part } from "gt-react";
 import {
@@ -119,19 +118,12 @@ export const DockedPickerContext = createContext<{
   shown: DockedPickerModel | null;
   /** The model the user is looking at in the list, while it is not the selected one. */
   preview: DockedPickerModel | null;
-  /**
-   * Picks the previewed model the way picking its row does, and returns the slug it picked, or
-   * null when the pick did not go through. Null when the pane may only show the preview, such as
-   * while several models are selected or the model cannot be picked.
-   */
-  selectPreview: (() => string | null) | null;
 }>({
   modelLabel: "",
   environmentId: null,
   providers: [],
   shown: null,
   preview: null,
-  selectPreview: null,
 });
 
 function dockedPickerModel(
@@ -167,10 +159,6 @@ function DockedPickerBody(props: {
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   modelLabel: string;
   selected: DockedPickerModel | null;
-  /** False while several models are selected: a previewed level then has no one model to join. */
-  canPickPreview: boolean;
-  getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
-  onPick: (instanceId: ProviderInstanceId, model: string) => void;
 }) {
   const { previewKey, onEvent, paneProps } = useModelPickerPreview();
   const previewed =
@@ -185,21 +173,6 @@ function DockedPickerBody(props: {
         props.modelOptionsByInstance,
       )
     : null;
-  const selectPreview =
-    preview &&
-    props.canPickPreview &&
-    !props.getModelDisabledReason(preview.instanceId, preview.slug)
-      ? () => {
-          const picked = resolveSelectableModel(
-            preview.entry.driverKind,
-            preview.slug,
-            props.modelOptionsByInstance.get(preview.instanceId) ?? [],
-          );
-          if (!picked) return null;
-          props.onPick(preview.instanceId, picked);
-          return picked;
-        }
-      : null;
   return (
     <DockedPickerContext
       value={{
@@ -208,7 +181,6 @@ function DockedPickerBody(props: {
         providers: props.instanceEntries.map((entry) => entry.snapshot),
         shown: preview ?? props.selected,
         preview,
-        selectPreview,
       }}
     >
       <div className="flex max-h-(--available-height) flex-col">
@@ -662,9 +634,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   )
                 : null
             }
-            canPickPreview={props.selectedModels === undefined}
-            getModelDisabledReason={getModelDisabledReason}
-            onPick={handleInstanceModelChange}
           />
         ) : (
           <ModelPickerContent {...pickerProps} />

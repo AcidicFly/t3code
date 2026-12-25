@@ -10,6 +10,7 @@ import { useMessages } from "gt-react";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { carryEffort } from "./carriedEffort";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import type { deriveThreadStructureRuntime } from "@t3tools/client-runtime/state/thread-execution";
 import { type SetStateAction } from "react";
@@ -215,10 +216,22 @@ export function useComposerSelection(input: ComposerSelectionInput) {
             )
           ? threadSelection.options
           : undefined;
-    const nextModelSelection = normalizeSelectionOptions(
-      createModelSelection(instanceId, resolvedModel, pickOptions),
-      entry?.driver,
-      entry?.models.find((candidate) => candidate.slug === resolvedModel)?.capabilities,
+    const capabilitiesOf = (selection: Pick<ModelSelection, "instanceId" | "model">) =>
+      providerStatuses
+        .find((snapshot) => snapshot.instanceId === selection.instanceId)
+        ?.models.find((candidate) => candidate.slug === selection.model)?.capabilities;
+    const pickedCapabilities = capabilitiesOf({ instanceId, model: resolvedModel });
+    const nextModelSelection = carryEffort(
+      composerTargetKey(composerDraftTarget),
+      { selection: shownSelection, capabilities: capabilitiesOf(shownSelection) },
+      {
+        selection: normalizeSelectionOptions(
+          createModelSelection(instanceId, resolvedModel, pickOptions),
+          entry?.driver,
+          pickedCapabilities,
+        ),
+        capabilities: pickedCapabilities,
+      },
     );
     const modelChangeBlockReason = getStartedThreadModelChangeBlockReason(
       {

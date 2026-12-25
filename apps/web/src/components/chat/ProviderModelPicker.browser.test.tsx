@@ -386,22 +386,13 @@ it("opens the next provider's tooltip at once while moving down the picker sideb
   expect(second.element()).toHaveAttribute("data-popup-open");
 });
 
-/** A docked pane that names the model it shows and can pick a previewed one. */
+/** A docked pane that names the model it shows. */
 function PreviewPane() {
   const picker = use(DockedPickerContext);
   return (
-    <>
-      <p data-testid="pane-model">
-        {picker.preview ? `Previewing ${picker.preview.label}` : `Showing ${picker.modelLabel}`}
-      </p>
-      <button
-        type="button"
-        disabled={!picker.selectPreview}
-        onClick={() => picker.selectPreview?.()}
-      >
-        Pick preview
-      </button>
-    </>
+    <p data-testid="pane-model">
+      {picker.preview ? `Previewing ${picker.preview.label}` : `Showing ${picker.modelLabel}`}
+    </p>
   );
 }
 
@@ -429,7 +420,7 @@ it("previews the model under the user's attention in the docked pane without pic
       skills: [],
     })),
   );
-  const [codex, claude] = entries;
+  const [codex] = entries;
   const onPick = vi.fn();
 
   function Picker() {
@@ -476,9 +467,4 @@ it("previews the model under the user's attention in the docked pane without pic
   await page.getByRole("button", { name: /^Claude/ }).click();
   await expect.element(status).toHaveTextContent("Previewing Opus first");
   expect(onPick).not.toHaveBeenCalled();
-
-  // The pane picks what it previews.
-  await page.getByRole("button", { name: "Pick preview" }).click();
-  expect(onPick).toHaveBeenCalledExactlyOnceWith(claude!.instanceId, "first");
-  await expect.element(status).toHaveTextContent("Showing Opus first");
 });

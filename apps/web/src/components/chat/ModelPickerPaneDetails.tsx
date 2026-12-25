@@ -182,11 +182,22 @@ const PaneUsage = memo(function PaneUsage(props: {
  */
 export const ModelPaneDetails = memo(function ModelPaneDetails(props: {
   model: DockedPickerModel;
+  /** Set while the details are of a model other than the one the controls above belong to. */
+  previewing: boolean;
   descriptors: ReadonlyArray<ProviderOptionDescriptor>;
 }) {
   const chips = paneModelChips({ descriptors: props.descriptors, option: props.model.option });
   return (
     <>
+      {props.previewing ? (
+        <p
+          key={`name:${props.model.key}`}
+          dir="auto"
+          className="mt-2 truncate border-t border-border/70 px-1 pt-2 text-foreground/80 text-xs motion-safe:animate-step-in"
+        >
+          {props.model.label}
+        </p>
+      ) : null}
       {chips.length > 0 ? (
         <ul
           key={props.model.key}
