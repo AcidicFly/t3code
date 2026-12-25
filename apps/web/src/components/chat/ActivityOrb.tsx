@@ -1,6 +1,6 @@
 import { type CSSProperties, memo } from "react";
 
-import type { WorkEntryIconName } from "./TimelineToolActivityIcon";
+import type { WorkEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
 
 /**
  * What the orb is showing. Each mode is a little dance for the same three dots, and a change of

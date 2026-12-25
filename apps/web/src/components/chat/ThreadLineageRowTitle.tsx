@@ -1,4 +1,5 @@
 import { cn } from "../../lib/utils";
+import { textDirection } from "~/textDirection";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import { ActivityShimmerOverlay } from "./TimelineRowParts";
 
@@ -45,8 +46,9 @@ export function ThreadLineageRowTitle({
 }) {
   const titleElement = (
     <span
+      dir={textDirection(title)}
       className={cn(
-        "block truncate",
+        "block truncate text-left",
         TITLE_TYPE_CLASS[variant],
         TITLE_COLOR_CLASS[variant][live ? "live" : "calm"],
       )}
@@ -66,7 +68,7 @@ export function ThreadLineageRowTitle({
           <ActivityShimmerOverlay
             className={cn("lineage-shimmer-text truncate", TITLE_TYPE_CLASS[variant])}
           >
-            <span data-shimmer-text={title} />
+            <span dir={textDirection(title)} data-shimmer-text={title} />
           </ActivityShimmerOverlay>
         </span>
       ) : (

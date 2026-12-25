@@ -1,5 +1,6 @@
 import { selectableProviderOptionChoices } from "@t3tools/client-runtime/model-traits";
-import type { ProviderOptionDescriptor, ServerProviderUsageWindow } from "@t3tools/contracts";
+import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
 import { remainingPercent } from "@t3tools/shared/usageLimits";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 

@@ -1,9 +1,10 @@
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import type { ProviderDriverKind, ServerProvider } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { mSource, msg } from "gt-react";
 import { BotIcon, type LucideIcon } from "lucide-react";
 import type { CSSProperties } from "react";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import {
@@ -20,7 +21,7 @@ export function isLiveLineageStatus(status: string | null | undefined): boolean 
 
 export function threadRelationshipStatusLabel(
   status: string | null,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   switch (status) {
     case "preparing":
@@ -92,7 +93,7 @@ export function ThreadRelationshipIcon({
   return (
     <span
       ref={live && observeVisibility ? observeVisibleAnimation : undefined}
-      className="relative inline-flex size-4 shrink-0 items-center justify-center"
+      className="relative inline-flex h-4 min-w-4 shrink-0 items-center justify-center"
     >
       {live ? (
         // Before the icon, so an instance badge paints over the ring.
@@ -123,7 +124,7 @@ export function ThreadRelationshipIcon({
       {live ? null : (
         <span
           className={cn(
-            "absolute -right-1 size-2 rounded-full border-2 border-card",
+            "absolute left-3 size-2 rounded-full border-2 border-card",
             anyInstanceBadge ? "-top-1" : "-bottom-1",
             status === "pending" || status === "waiting"
               ? "bg-info"

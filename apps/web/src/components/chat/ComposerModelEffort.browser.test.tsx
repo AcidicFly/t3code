@@ -1,18 +1,18 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ProviderOptionSelection,
-  type ServerProviderModel,
-} from "@t3tools/contracts";
+import type { ProviderOptionSelection } from "@t3tools/contracts/model";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderModel } from "@t3tools/contracts/server";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { StrictMode, useState } from "react";
+import { createPortal } from "react-dom";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
+import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
+import { PortalContainerContext } from "../ui/portal-container";
 import { ComposerEffortColumn, describeComposerEffort } from "./ComposerModelEffort";
 import { EffortSlider } from "./EffortSlider";
 import { modelPickerModelKey } from "./modelPickerKeys";
@@ -339,4 +339,49 @@ it("remeasures EffortSlider on release when the track moves mid-drag", async () 
   );
   expect(onPick).toHaveBeenCalledTimes(1);
   expect(onPick).toHaveBeenCalledWith("medium");
+});
+
+it("moves between effort and option rows with arrow keys in a thread pop-out", async () => {
+  const popoutWindow = window.open("about:blank", "", "popup,width=480,height=320");
+  if (popoutWindow === null) throw new Error("expected pop-out window to open");
+  using _popout = { [Symbol.dispose]: () => popoutWindow.close() };
+  await using _screen = await render(
+    createPortal(
+      <OwnerWindowContext value={popoutWindow}>
+        <PortalContainerContext value={popoutWindow.document.body}>
+          <Column />
+        </PortalContainerContext>
+      </OwnerWindowContext>,
+      popoutWindow.document.body,
+    ),
+    { router: false },
+  );
+
+  const medium = popoutWindow.document.querySelector<HTMLButtonElement>(
+    '[role="radio"][aria-checked="true"]',
+  );
+  if (medium === null) throw new Error("expected checked Medium radio");
+  medium.focus();
+  expect(popoutWindow.document.activeElement).toBe(medium);
+
+  const focusedName = () => {
+    const focused = popoutWindow.document.activeElement;
+    return focused?.getAttribute("aria-label") ?? focused?.textContent;
+  };
+  const press = (key: string) =>
+    act(async () => {
+      const PopoutKeyboardEvent = (popoutWindow as typeof window).KeyboardEvent;
+      popoutWindow.document.activeElement?.dispatchEvent(
+        new PopoutKeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      );
+    });
+
+  await press("ArrowDown");
+  expect(focusedName()).toContain("High");
+
+  await press("ArrowDown");
+  expect(focusedName()).toContain("Session Mode");
+
+  await press("ArrowUp");
+  expect(focusedName()).toContain("High");
 });

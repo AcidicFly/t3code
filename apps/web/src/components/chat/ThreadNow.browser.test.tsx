@@ -1,23 +1,20 @@
 import "~/index.css";
-import {
-  EnvironmentId,
-  RunId,
-  ThreadId,
-  TurnItemId,
-  type OrchestrationV2PendingBackgroundTask,
-} from "@t3tools/contracts";
+import { EnvironmentId, RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2PendingBackgroundTask } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
+import { mSource } from "gt-react";
 import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
-import { backgroundWorkNowItem, runStopNowItem } from "./ThreadActivityBanners";
+import { backgroundWorkNowItems, runStopNowItem } from "./ThreadActivityBanners";
 import { ThreadNow } from "./ThreadNow";
 
 const startedAt = DateTime.makeUnsafe("2026-12-03T10:00:00.000Z");
 
 function work(tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>, onStop = vi.fn()) {
-  return backgroundWorkNowItem({
+  return backgroundWorkNowItems({
+    locale: "en",
     environmentId: EnvironmentId.make("test"),
     threadId: ThreadId.make("thread"),
     tasks,
@@ -44,7 +41,7 @@ function work(tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>, onStop
     stopping: false,
     onStop: async () => onStop(),
     onOpenThread: () => undefined,
-  });
+  }).background;
 }
 
 const devServer = {
@@ -88,7 +85,7 @@ it("brings background work to life without doubling its text or controls", async
   await screen.getByRole("button", { name: "Stop", exact: true }).click();
   expect(onStop).toHaveBeenCalledOnce();
   await screen.getByRole("button", { name: "Details", exact: true }).click();
-  await expect.element(page.getByRole("dialog")).toBeVisible();
+  await expect.element(page.getByRole("region", { name: "Background work" })).toBeVisible();
 });
 
 it("dances for what the work is, springing between dances as it changes", async () => {
@@ -129,6 +126,8 @@ it("leaves the other lines at the end of the timeline still", async () => {
           background: true,
         },
         canForceStop: false,
+        resolve: mSource,
+        locale: "en",
         forceStopping: false,
         onForceStop: () => undefined,
       })}

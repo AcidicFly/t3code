@@ -1,4 +1,5 @@
-import type { ProviderOptionDescriptor, ServerProviderUsageLimits } from "@t3tools/contracts";
+import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
+import type { ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
 import { describe, expect, it } from "vite-plus/test";
 
 import { paneModelChips, paneUsageRows } from "./ModelPickerPaneDetails.logic";
